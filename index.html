@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0ea5e9" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="VoxCall" />
+  <title>VoxCall — Voice Call Assistant</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand">
+        <img src="./icons/icon-192.png" alt="VoxCall icon" class="brand-icon" />
+        <div>
+          <h1>VoxCall</h1>
+          <span id="micStatusBadge" class="status-pill status-idle">Voice Ready</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="wakeLockBtn" class="icon-btn" type="button" title="Keep screen awake">
+          <span id="wakeLockLabel">Awake: Off</span>
+        </button>
+        <button id="installBtn" class="btn-primary btn-sm" type="button">
+          Install App
+        </button>
+      </div>
+    </header>
+
+    <div id="browserNotice" class="notice-banner" role="status">
+      <strong>Mobile Web Scope:</strong> This installable PWA handles caller voice announcements, saved contact matching, unknown last-2-digit alerts, and voice-code answering inside the app. Standard mobile browsers cannot intercept native cellular calls without an Android bridge (see <em>Bridge</em> tab).
+      <button id="dismissNoticeBtn" class="notice-close" type="button" aria-label="Dismiss notice">✕</button>
+    </div>
+
+    <main class="tab-container">
+      <!-- TAB 1: CALL SCREEN & SIMULATOR -->
+      <section id="tab-call" class="tab-panel active" aria-label="Call Screen">
+        <article id="callStage" class="card call-stage state-idle">
+          <div class="call-pulse-wrap">
+            <div class="pulse-ring"></div>
+            <div id="callerAvatar" class="caller-avatar">?</div>
+          </div>
+
+          <p id="callStateLabel" class="call-state-label">No Active Call</p>
+          <h2 id="callerDisplayName" class="caller-name">Waiting for call...</h2>
+          <p id="callerDisplayNumber" class="caller-number">Enter or pick a caller below to test</p>
+          <p id="announcementPreview" class="announcement-preview"></p>
+
+          <div class="transcript-box">
+            <div class="transcript-header">
+              <span>Expected command: <strong id="expectedCommandBadge">"answer it"</strong></span>
+              <span id="micListeningDot" class="mic-dot">Mic off</span>
+            </div>
+            <p id="liveTranscript" class="live-transcript">Start a call or tap "Test Mic" to speak your answer command.</p>
+          </div>
+
+          <div id="incomingActions" class="call-actions hidden">
+            <button id="answerManualBtn" class="btn-success" type="button">Answer Now</button>
+            <button id="silenceSpeechBtn" class="btn-secondary" type="button">Mute Voice</button>
+            <button id="rejectManualBtn" class="btn-danger" type="button">Decline</button>
+          </div>
+
+          <div id="activeCallActions" class="call-actions hidden">
+            <span id="activeCallTimer" class="call-timer">00:00</span>
+            <button id="endCallBtn" class="btn-danger" type="button">End Call</button>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h3>Simulate Incoming Call</h3>
+            <span class="hint">Tests real voice announcement &amp; mic answering</span>
+          </div>
+
+          <div class="sim-form">
+            <label for="simNumberInput">Incoming Phone Number</label>
+            <div class="input-row">
+              <input id="simNumberInput" type="tel" placeholder="+91 98765 43210" autocomplete="off" />
+              <button id="simCallBtn" class="btn-primary" type="button">Ring Call</button>
+            </div>
+          </div>
+
+          <div class="quick-presets">
+            <button id="presetSavedBtn" class="btn-secondary btn-sm" type="button">Test Saved Contact</button>
+            <button id="presetUnknownBtn" class="btn-secondary btn-sm" type="button">Test Unknown Caller</button>
+            <button id="toggleMicTestBtn" class="btn-secondary btn-sm" type="button">Test Mic Listener</button>
+          </div>
+        </article>
+      </section>
+
+      <!-- TAB 2: CONTACTS -->
+      <section id="tab-contacts" class="tab-panel" aria-label="Contacts">
+        <article class="card">
+          <div class="card-header">
+            <h3>Phone Contacts Sync</h3>
+            <span class="hint">Match caller numbers to saved names</span>
+          </div>
+          <div class="button-grid">
+            <button id="pickContactsBtn" class="btn-primary" type="button">
+              Pick from Phone Contacts
+            </button>
+            <label class="btn-secondary file-btn">
+              Import .VCF File
+              <input id="vcfFileInput" type="file" accept=".vcf,text/vcard" hidden />
+            </label>
+          </div>
+          <p id="contactSyncStatus" class="status-note">
+            Tip: On Android Chrome, "Pick from Phone Contacts" opens your phone address book. On any device, you can also import an exported <code>.vcf</code> file or add contacts below.
+          </p>
+        </article>
+
+        <article class="card">
+          <h3>Add Contact Manually</h3>
+          <form id="addContactForm" class="stack-form">
+            <div class="form-row">
+              <div>
+                <label for="contactNameInput">Contact Name</label>
+                <input id="contactNameInput" type="text" required placeholder="e.g. Mom, Alex, Office" />
+              </div>
+              <div>
+                <label for="contactPhoneInput">Phone Number</label>
+                <input id="contactPhoneInput" type="tel" required placeholder="e.g. +91 98765 43210" />
+              </div>
+            </div>
+            <button class="btn-primary" type="submit">Save Contact</button>
+          </form>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h3>Saved Contacts (<span id="contactCount">0</span>)</h3>
+            <input id="contactSearchInput" type="search" class="search-input" placeholder="Search name or number..." />
+          </div>
+          <ul id="contactsList" class="list-items"></ul>
+        </article>
+      </section>
+
+      <!-- TAB 3: VOICE & SECRET CODE -->
+      <section id="tab-settings" class="tab-panel" aria-label="Voice and Code Settings">
+        <article class="card">
+          <div class="card-header">
+            <h3>Voice Answer Command &amp; Code</h3>
+            <span class="hint">Modify or clear your secret code anytime</span>
+          </div>
+
+          <form id="settingsForm" class="stack-form">
+            <div>
+              <label for="triggerPhraseInput">Answer Trigger Phrase</label>
+              <input id="triggerPhraseInput" type="text" required placeholder="answer it" />
+              <small class="field-help">Default: <code>answer it</code></small>
+            </div>
+
+            <div>
+              <label for="secretCodeInput">Optional Personal Secret Code</label>
+              <div class="input-row">
+                <input id="secretCodeInput" type="text" placeholder="Leave blank to just say 'answer it'" />
+                <button id="clearCodeBtn" class="btn-secondary btn-sm" type="button">Clear Code</button>
+              </div>
+              <small class="field-help">
+                If set (e.g. <code>77</code> or <code>alpha</code>), you must say <strong>"<span id="previewTrigger">answer it</span> <span id="previewCode">77</span>"</strong>. Leave empty if you want just <strong>"answer it"</strong>.
+              </small>
+            </div>
+
+            <div class="form-row">
+              <div>
+                <label for="rejectPhraseInput">Decline Voice Phrase</label>
+                <input id="rejectPhraseInput" type="text" placeholder="reject it" />
+              </div>
+              <div class="checkbox-field">
+                <label class="checkbox-label">
+                  <input id="requireCodeForReject" type="checkbox" />
+                  Require secret code to decline
+                </label>
+              </div>
+            </div>
+
+            <hr class="divider" />
+
+            <h3>Voice Announcer Settings</h3>
+            <div>
+              <label for="voiceSelect">Announcement Voice</label>
+              <select id="voiceSelect"></select>
+            </div>
+
+            <div class="form-row">
+              <div>
+                <label for="speechRateInput">Speech Speed (<span id="speechRateVal">1.0</span>x)</label>
+                <input id="speechRateInput" type="range" min="0.7" max="1.4" step="0.05" value="1" />
+              </div>
+              <div>
+                <label for="repeatIntervalInput">Repeat Every (sec)</label>
+                <input id="repeatIntervalInput" type="number" min="2" max="15" value="5" />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div>
+                <label for="maxRepeatsInput">Max Announcements</label>
+                <input id="maxRepeatsInput" type="number" min="1" max="10" value="4" />
+              </div>
+              <div class="checkbox-field">
+                <label class="checkbox-label">
+                  <input id="pauseMicWhileSpeaking" type="checkbox" checked />
+                  Pause mic while speaking (reduces speaker echo)
+                </label>
+              </div>
+            </div>
+
+            <div class="button-grid">
+              <button type="submit" class="btn-primary">Save Settings</button>
+              <button id="testSpeechBtn" type="button" class="btn-secondary">Test Voice Output</button>
+            </div>
+          </form>
+        </article>
+      </section>
+
+      <!-- TAB 4: CALL LOG -->
+      <section id="tab-history" class="tab-panel" aria-label="Call Log">
+        <article class="card">
+          <div class="card-header">
+            <h3>Recent Call Activity</h3>
+            <button id="clearHistoryBtn" class="btn-secondary btn-sm" type="button">Clear Log</button>
+          </div>
+          <ul id="historyList" class="list-items"></ul>
+        </article>
+      </section>
+
+      <!-- TAB 5: PHONE BRIDGE -->
+      <section id="tab-bridge" class="tab-panel" aria-label="Android and iOS Call Bridge">
+        <article class="card">
+          <h3>Real Phone Call Integration Guide</h3>
+          <p class="bridge-intro">
+            Web browsers and PWAs run inside a security sandbox: no website can natively intercept cellular phone calls or tap the OS Answer button on its own. To use VoxCall for <strong>real incoming phone calls</strong> on Android, pair this PWA with an automation app or wrap it natively:
+          </p>
+
+          <div class="bridge-step">
+            <h4>Option 1: Android Automation (MacroDroid / Tasker)</h4>
+            <ol>
+              <li>Install <strong>MacroDroid</strong> or <strong>Tasker</strong> on Android and grant Phone State &amp; Call Answer permissions.</li>
+              <li>Create a trigger: <strong>Call Incoming (Any Number)</strong>.</li>
+              <li>Action 1: Open this PWA URL passing the caller number:<br />
+                <code id="deepLinkExample" class="code-block">?incoming=%CALL_NUMBER%&amp;autostart=1</code>
+              </li>
+              <li>Action 2 (optional): Connect MacroDroid webhook/intent to answer the native call when triggered.</li>
+            </ol>
+            <button id="testDeepLinkBtn" class="btn-secondary btn-sm" type="button">
+              Simulate Deep-Link Launch
+            </button>
+          </div>
+
+          <div class="bridge-step">
+            <h4>Option 2: Full Native Android App (Capacitor + InCallService)</h4>
+            <p>
+              To answer cellular calls completely automatically from the background without any helper app, bundle this exact web app inside <strong>Capacitor</strong> with a custom Android <code>CallScreeningService</code> / <code>AnswerPhoneCalls</code> plugin.
+            </p>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <nav class="bottom-nav" aria-label="Main Navigation">
+      <button class="nav-btn active" data-tab="call" type="button">
+        <span class="nav-icon">📞</span>
+        <span>Call</span>
+      </button>
+      <button class="nav-btn" data-tab="contacts" type="button">
+        <span class="nav-icon">👥</span>
+        <span>Contacts</span>
+      </button>
+      <button class="nav-btn" data-tab="settings" type="button">
+        <span class="nav-icon">🔐</span>
+        <span>Code</span>
+      </button>
+      <button class="nav-btn" data-tab="history" type="button">
+        <span class="nav-icon">🕘</span>
+        <span>Log</span>
+      </button>
+      <button class="nav-btn" data-tab="bridge" type="button">
+        <span class="nav-icon">🔗</span>
+        <span>Bridge</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Install Instructions Modal for iOS / Manual Browsers -->
+  <dialog id="installDialog" class="modal">
+    <div class="modal-body">
+      <h3>Install VoxCall on Mobile</h3>
+      <p><strong>Android (Chrome / Edge):</strong> Tap the browser menu (⋮) and choose <em>Install app</em> or <em>Add to Home screen</em>.</p>
+      <p><strong>iPhone / iPad (Safari):</strong> Tap the Share button (⎋) and choose <em>Add to Home Screen</em>.</p>
+      <p class="hint">Note: Mobile browsers require HTTPS (or localhost) for PWA installation and microphone access.</p>
+      <button id="closeInstallDialogBtn" class="btn-primary" type="button">Got it</button>
+    </div>
+  </dialog>
+
+  <script src="./app.js"></script>
+</body>
+</html>
