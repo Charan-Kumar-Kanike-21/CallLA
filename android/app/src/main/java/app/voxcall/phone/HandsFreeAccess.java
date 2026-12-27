@@ -11,20 +11,25 @@ public final class HandsFreeAccess extends AccessibilityService {
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
         Vox.app.access = this;
-        Vox.app.refresh();
+        accessChanged();
     }
-    void listen(PhoneService.Session session, int phase) {
-        VoiceService voice = Vox.app.voice;
-        if (voice != null && Vox.app.enabled()) voice.listen(session,phase);
+
+    private void accessChanged() {
+        // Android can change microphone sharing when the service connects or
+        // disconnects. Keep recording and command dispatch in VoiceService.
+        Vox app = Vox.app;
+        if (app.voice != null && app.phone != null) app.voice.retryMic(app.phone.focus);
+        app.changed();
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {}
     @Override public void onInterrupt() {
-        if (Vox.app.voice != null) Vox.app.voice.stopInput();
+        // Stop spoken feedback when requested, without disabling call commands.
+        if (Vox.app.phone != null) Vox.app.phone.interruptAnnouncement();
     }
     @Override public void onDestroy() {
         if (Vox.app.access == this) {
             Vox.app.access = null;
-            Vox.app.refresh();
+            accessChanged();
         }
         super.onDestroy();
     }

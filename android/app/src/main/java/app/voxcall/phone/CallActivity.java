@@ -10,10 +10,10 @@ import android.telecom.PhoneAccount;
 import android.telecom.PhoneAccountHandle;
 import android.telecom.TelecomManager;
 import android.view.Gravity;
-import android.widget.Button;
 import android.widget.Chronometer;
 import android.widget.LinearLayout;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import static app.voxcall.phone.Ui.*;
 
 @SuppressWarnings("deprecation")
@@ -101,7 +101,9 @@ public final class CallActivity extends Activity {
         if (s.phase() == Command.RINGING) {
             LinearLayout row = ui.row();
             ui.flex(row,ui.primary("Answer",() -> phone.perform(s,Command.ANSWER)),0);
-            ui.flex(row,ui.button("Decline",RED,WHITE,() -> phone.perform(s,Command.DECLINE)),10);
+            ui.flex(row,ui.button("Decline",RED,WHITE,() -> {
+                if (s.phase() == Command.RINGING) phone.perform(s,Command.DECLINE);
+            }),10);
             ui.add(stage,row,18);
             ui.add(stage,ui.button("Silence",0xff22424b,WHITE,() -> phone.perform(s,Command.QUIET)),9);
         } else {
@@ -145,21 +147,36 @@ public final class CallActivity extends Activity {
             else if (other.phase() == Command.ACTIVE) row.addView(ui.button("End",WHITE,RED,other.call::disconnect));
             ui.add(ui.body,row,9);
         }
-        if (app.enabled() && s.phase() != 0 && !(keypad && active)) {
+        if (phone.voiceAllowed(s) && !(keypad && active)) {
             boolean ring = s.phase() == Command.RINGING;
-            if (!ring && (app.access == null || !app.prefs.getBoolean("during",true))) return;
             LinearLayout tips = ui.card(WHITE);
-            ui.add(tips,ui.text("Voice commands",17,INK,true),2);
+            ui.add(tips,ui.text("Voice commands · " + app.language().name,17,INK,true),2);
+            if (app.voice.canRetry(s)) {
+                String reason = !ring && phone.muted ? "Try unmuting the call to restore microphone access."
+                        : !ring && app.access == null ? "If Android reserves the microphone for calls, hands-free access in VoxCall settings may help."
+                        : "Use the call buttons while microphone input is unavailable.";
+                ui.add(tips,ui.text(reason,14,MUTED,false),4);
+                VoiceService voice = app.voice;
+                ui.add(tips,ui.plain("Retry microphone",() -> voice.retryMic(s)),8);
+            }
+            String prefix = ring ? "" : app.prefix();
+            EnumMap<Command,String> phrases = app.phrases();
+            boolean shown = false;
             for (Command c : Command.values()) {
                 if ((s.phase() & c.phases) == 0) continue;
                 if (c == Command.HOLD && !s.call.getDetails().can(Call.Details.CAPABILITY_HOLD)) continue;
                 if (c == Command.SPEAKER && phone.speaker || c == Command.PRIVATE && !phone.speaker
                         || c == Command.MUTE && phone.muted || c == Command.UNMUTE && !phone.muted) continue;
-                String prefix = ring ? "" : app.prefs.getString("prefix","");
-                String suffix = c == Command.ANSWER && !app.prefs.getString("code","").isEmpty() ? " + code" : "";
-                String phrase = (prefix + " " + app.prefs.getString(c.name(),c.phrase)).trim();
-                ui.add(tips,ui.text(c.label + "   “" + phrase + "”" + suffix,14,MUTED,false),6);
+                if (VoiceSamples.taughtOnly() && !VoiceSamples.has(c,s.phase())) continue;
+                String suffix = c == Command.ANSWER && !app.code().isEmpty() ? " + code" : "";
+                String phrase = (prefix + " " + phrases.get(c)).trim();
+                if (c == Command.DECLINE && app.defaultDecline())
+                    phrase = (prefix + " decline").trim() + "” or “" + phrase;
+                String label = c == Command.DECLINE && !ring ? "End call" : c.label;
+                ui.add(tips,ui.text(label + "   “" + phrase + "”" + suffix,14,MUTED,false),6);
+                shown = true;
             }
+            if (!shown) ui.add(tips,ui.text("Teach voice commands in VoxCall after the call.",14,MUTED,false),6);
         }
     }
 

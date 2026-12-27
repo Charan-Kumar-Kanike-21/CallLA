@@ -29,7 +29,7 @@ public final class PhoneService extends InCallService {
     final List<Session> calls = new ArrayList<>();
     Session focus;
     private int lastState = -1;
-    private boolean announcing;
+    private boolean announcing, callWaiting;
     boolean speaker, muted;
     private int routes;
     private List<CallEndpoint> endpoints = new ArrayList<>();
@@ -103,6 +103,7 @@ public final class PhoneService extends InCallService {
     }
 
     @Override public void onCallAdded(Call call) {
+        app.stopPractice();
         super.onCallAdded(call);
         Session s = new Session(call);
         calls.add(s);
@@ -138,19 +139,23 @@ public final class PhoneService extends InCallService {
     private void reconcile() {
         Session next = null;
         int rank = -1;
+        boolean connected = false;
         for (Session s : calls) {
             if (s.phase() == Command.RINGING) s.wasRinging = true;
             if (s.phase() == Command.ACTIVE) s.answered = true;
+            if (s.phase() == Command.ACTIVE || s.phase() == Command.HELD) connected = true;
             int value = priority(s);
             if (value > rank) { next = s; rank = value; }
         }
         int state = next == null ? -1 : next.state();
-        boolean changed = focus != next || state != lastState;
+        boolean waiting = connected && next != null && next.phase() == Command.RINGING;
+        boolean changed = focus != next || state != lastState || waiting != callWaiting;
         if (changed) {
             routeRequest++;
             routeMessage = "";
             focus = next;
             lastState = state;
+            callWaiting = waiting;
             restartVoice();
             if (next != null && next.answeredHere && next.phase() == Command.ACTIVE && !next.requestedSpeaker) {
                 next.requestedSpeaker = true;
@@ -165,28 +170,43 @@ public final class PhoneService extends InCallService {
         publish();
     }
 
+    boolean voiceAllowed(Session s) {
+        if (s == null || s != focus || !app.enabled() || s.phase() == 0) return false;
+        if (s.phase() == Command.RINGING) {
+            if (s.answeredHere) return false;
+            if (!callWaiting) return true;
+        }
+        return app.prefs.getBoolean("during",true);
+    }
+
     private void restartVoice() {
         announcer.stop();
         announcing = false;
         if (app.voice != null) app.voice.stopInput();
-        if (focus == null || !app.enabled()) return;
+        if (!voiceAllowed(focus)) return;
         Session target = focus;
-        if (target.phase() == Command.RINGING) {
-            boolean second = false;
-            for (Session s : calls) if (s != target && s.phase() == Command.ACTIVE) second = true;
-            if (second) {
-                if (app.access != null) app.access.listen(target,Command.RINGING);
-                return;
-            }
+        if (target.phase() == Command.RINGING && !callWaiting) {
             announcing = true;
             announcer.announce(target, () -> {
-                if (focus != target || !app.enabled() || target.phase() != Command.RINGING) return;
+                if (!voiceAllowed(target) || target.phase() != Command.RINGING) return;
                 announcing = false;
                 app.voice.listen(target,Command.RINGING);
                 app.voice.updateNotice();
             });
-        } else if (target.phase() != 0 && app.access != null && app.prefs.getBoolean("during",true)) {
-            app.access.listen(target,target.phase());
+        } else {
+            // The user-started microphone service owns one recorder through
+            // every phase. Android decides whether the call can share the mic.
+            app.voice.listen(target,target.phase());
+        }
+    }
+
+    void interruptAnnouncement() {
+        if (!announcing) return;
+        announcer.stop();
+        announcing = false;
+        if (voiceAllowed(focus) && focus.phase() == Command.RINGING) {
+            app.voice.listen(focus,Command.RINGING);
+            app.voice.updateNotice();
         }
     }
 
@@ -194,9 +214,13 @@ public final class PhoneService extends InCallService {
         if (!routeMessage.isEmpty()) return routeMessage;
         if (!app.enabled()) return "Assistant off";
         if (announcing) return "Announcing caller";
-        if (focus != null && (focus.phase() == Command.ACTIVE || focus.phase() == Command.HELD)) {
-            if (!app.prefs.getBoolean("during",true)) return "In-call voice off";
-            if (app.access == null) return "Use buttons · hands-free access off";
+        if (focus != null && focus.phase() != 0) {
+            if (focus.phase() == Command.RINGING && focus.answeredHere) return "Answering…";
+            if (!voiceAllowed(focus)) return "In-call voice off";
+            if (app.voice.canRetry(focus) && focus.phase() == Command.ACTIVE) {
+                if (muted) return "Mic blocked · tap Unmute to resume";
+                if (app.access == null) return "Mic blocked · check hands-free access";
+            }
         }
         return app.voice.status;
     }
@@ -217,12 +241,13 @@ public final class PhoneService extends InCallService {
     @Override public void onSilenceRinger() {
         if (focus != null && focus.phase() == Command.RINGING) {
             focus.silent = true;
-            if (announcing) restartVoice();
+            interruptAnnouncement();
         }
     }
 
     void perform(Session s, Command command) {
         if (s == null || focus != s) return;
+        if (s.phase() == Command.RINGING && s.answeredHere) return;
         if (command != Command.END && (command.phases & s.phase()) == 0) return;
         try {
             switch (command) {
@@ -232,10 +257,21 @@ public final class PhoneService extends InCallService {
                     announcing = false;
                     if (app.voice != null) app.voice.stopInput();
                     s.call.answer(VideoProfile.STATE_AUDIO_ONLY);
+                    publish();
+                    // Restore incoming controls if a provider ignores the answer request.
+                    app.main.postDelayed(() -> {
+                        if (s.phase() != Command.RINGING || !s.answeredHere) return;
+                        s.answeredHere = false;
+                        if (focus == s) preferencesChanged();
+                    },3000);
                     break;
                 case DECLINE:
-                    s.declined = true;
-                    s.call.reject(false,null);
+                    if (s.phase() == Command.RINGING) {
+                        s.declined = true;
+                        s.call.reject(false,null);
+                    } else if (s.phase() == Command.ACTIVE || s.phase() == Command.HELD) {
+                        s.call.disconnect();
+                    }
                     break;
                 case QUIET:
                     onSilenceRinger();
@@ -251,8 +287,10 @@ public final class PhoneService extends InCallService {
                 case END: if (s.phase() != Command.RINGING) s.call.disconnect(); break;
             }
         } catch (RuntimeException unavailable) {
+            if (command == Command.ANSWER) s.answeredHere = false;
             app.message("Android could not apply this control.");
             restartVoice();
+            publish();
         }
     }
 
@@ -301,7 +339,7 @@ public final class PhoneService extends InCallService {
     @Override public void onCallAudioStateChanged(CallAudioState audio) {
         if (audio == null || Build.VERSION.SDK_INT >= 34) return;
         updateSpeaker(audio.getRoute() == CallAudioState.ROUTE_SPEAKER);
-        muted = audio.isMuted();
+        updateMute(audio.isMuted());
         routes = audio.getSupportedRouteMask();
         publish();
     }
@@ -316,7 +354,12 @@ public final class PhoneService extends InCallService {
         routeMessage = "";
         if (app.voice != null) app.voice.routeChanged();
     }
-    @Override public void onMuteStateChanged(boolean value) { muted = value; publish(); }
+    private void updateMute(boolean value) {
+        if (muted == value) return;
+        muted = value;
+        if (!muted && app.voice != null) app.voice.retryMic(focus);
+    }
+    @Override public void onMuteStateChanged(boolean value) { updateMute(value); publish(); }
 
     @Override public void onDestroy() {
         for (Session s : calls) s.call.unregisterCallback(s);
@@ -325,9 +368,11 @@ public final class PhoneService extends InCallService {
         routeRequest++;
         announcer.close();
         lookup.shutdown();
-        if (app.voice != null) app.voice.stopInput();
-        if (app.phone == this) app.phone = null;
-        publish();
+        if (app.phone == this) {
+            if (app.voice != null) app.voice.stopInput();
+            app.phone = null;
+            publish();
+        }
         super.onDestroy();
     }
 }

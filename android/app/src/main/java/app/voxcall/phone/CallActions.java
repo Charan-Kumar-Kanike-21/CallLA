@@ -15,6 +15,9 @@ public final class CallActions extends BroadcastReceiver {
         if ("ENABLE".equals(action)) { app.enable(); return; }
         if ("DISABLE".equals(action)) { app.disable(); return; }
         if (live == null) return;
+        // A ringing notification can outlive the transition to a connected call.
+        // Only speech recognized during that new phase may reuse the decline phrase.
+        if ("DECLINE".equals(action) && live.phase() != Command.RINGING) return;
         try { app.phone.perform(live,Command.valueOf(action)); }
         catch (IllegalArgumentException ignored) {}
     }

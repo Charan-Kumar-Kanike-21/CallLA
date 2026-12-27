@@ -46,13 +46,33 @@ public final class Vox extends Application {
     void changed() { for (Runnable observer : new ArrayList<>(observers)) observer.run(); }
     void message(String text) { Toast.makeText(this,text,Toast.LENGTH_SHORT).show(); }
 
+    Runnable practice;
+    void stopPractice() {
+        if (practice != null) practice.run();
+        practice = null;
+    }
+
+    VoiceLanguage language() { return VoiceLanguage.from(prefs.getString("language","en-US")); }
+    String prefix() { return prefs.getString(language().key("prefix"),""); }
+    String code() { return prefs.getString(language().key("code"),""); }
+    boolean defaultDecline() {
+        if (language() != VoiceLanguage.ENGLISH) return false;
+        try {
+            return Command.DECLINE.phrase.equals(phrases().get(Command.DECLINE))
+                    && grammar(Command.RINGING).get("decline") == Command.DECLINE
+                    && grammar(Command.ACTIVE).get(Command.normalize(prefix()+" decline")) == Command.DECLINE
+                    && grammar(Command.HELD).get(Command.normalize(prefix()+" decline")) == Command.DECLINE;
+        } catch (IllegalArgumentException conflict) { return false; }
+    }
+
     EnumMap<Command,String> phrases() {
+        VoiceLanguage lang = language();
         EnumMap<Command,String> result = new EnumMap<>(Command.class);
-        for (Command c : Command.values()) result.put(c,prefs.getString(c.name(),c.phrase));
+        for (Command c : Command.values()) result.put(c,prefs.getString(lang.key(c.name()),lang.phrase(c)));
         return result;
     }
     Map<String,Command> grammar(int phase) {
-        return Command.grammar(phrases(),prefs.getString("prefix",""),prefs.getString("code",""),phase);
+        return Command.grammar(phrases(),prefix(),code(),phase,language());
     }
 
     // Start only on explicit interaction with an activity or a notification.

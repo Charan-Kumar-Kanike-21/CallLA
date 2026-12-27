@@ -30,8 +30,10 @@ import static app.voxcall.phone.Ui.*;
 
 @SuppressWarnings("deprecation")
 public final class MainActivity extends Activity {
+    private static final int REQUEST_PHONE_APP = 11, REQUEST_ACCESS = 12;
     private final Vox app = Vox.app;
     private Ui ui;
+    private VoiceSetup voiceSetup;
     private int tab;
     private String number = "";
     private EditText numberField;
@@ -46,11 +48,14 @@ public final class MainActivity extends Activity {
         } else handle(getIntent());
     }
     private void handle(Intent intent) {
-        if (Intent.ACTION_DIAL.equals(intent.getAction())) {
-            tab = 1;
-            Uri uri = intent.getData();
-            number = uri == null ? "" : uri.getSchemeSpecificPart();
-        }
+        Uri uri = intent.getData();
+        boolean tel = uri != null && "tel".equalsIgnoreCase(uri.getScheme());
+        if (uri != null && !tel) return;
+        if (!Intent.ACTION_DIAL.equals(intent.getAction()) && !(tel && Intent.ACTION_VIEW.equals(intent.getAction()))) return;
+        // External links only prefill the dial pad. Placing a call always takes a tap.
+        tab = 1;
+        number = uri == null ? "" : uri.getSchemeSpecificPart();
+        if (number == null || !number.matches("[+0-9*#(), .;-]{1,128}")) number = "";
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -72,6 +77,8 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPause() {
         app.observers.remove(update);
+        app.stopPractice();
+        if (voiceSetup != null) voiceSetup.close();
         super.onPause();
     }
     private void open(int next) {
@@ -122,26 +129,30 @@ public final class MainActivity extends Activity {
         ui.add(ui.body,header,0);
         LinearLayout stage = ui.card(DARK);
         ui.art(stage,"");
-        ui.center(stage,on ? "Ready for calls" : "Voice assistant is off",23,WHITE,true);
+        boolean dialer = app.dialer();
+        boolean ready = dialer && app.ready();
+        ui.center(stage,!dialer ? "Set up your Phone app" : on ? "Ready for calls" : "Voice assistant is off",23,WHITE,true);
         String info = app.problem.isEmpty() ? "Turn on voice answering and caller announcements." : app.problem;
-        if (on) info = app.phone != null && app.phone.focus != null ? app.phone.voiceStatus() : app.voice.status;
+        if (!dialer) info = "Choose VoxCall as your default Phone app. It will show incoming and ongoing calls even with the assistant off.";
+        else if (!ready) info = "Allow microphone access and notifications, then turn on the assistant.";
+        else if (on) info = app.phone != null && app.phone.focus != null ? app.phone.voiceStatus() : app.voice.status;
         ui.center(stage,info,14,HINT,false);
-        if (!app.ready()) ui.add(stage,ui.primary("Set up calling",this::setup),14);
+        if (!dialer) ui.add(stage,ui.primary("Choose Phone app",this::choosePhone),14);
 
-        if (!app.ready() || !app.granted(Manifest.permission.READ_CONTACTS)
-                || !app.granted(Manifest.permission.CALL_PHONE) || app.access == null || !hasFullscreen()) {
+        boolean needsAccess = app.access == null && app.prefs.getBoolean("during",true);
+        boolean needsPermissions = !ready || !app.granted(Manifest.permission.READ_CONTACTS)
+                || !app.granted(Manifest.permission.CALL_PHONE);
+        if (!dialer) {
             LinearLayout box = ui.card(WHITE);
-            ui.add(box,ui.text("Phone setup",19,INK,true),2);
-            if (!app.dialer()) {
-                ui.add(box,ui.text("VoxCall must be your default Phone app to show and answer real calls.",14,MUTED,false),3);
-            } else if (!app.ready()) {
-                ui.add(box,ui.text("Allow the microphone and call notifications, then turn on the assistant.",14,MUTED,false),4);
-            }
-            if (app.dialer() && (!app.granted(Manifest.permission.READ_CONTACTS) || !app.granted(Manifest.permission.CALL_PHONE))) {
-                ui.add(box,ui.plain("Allow contacts and dialing",this::permissions),10);
-            }
-            if (app.access == null) {
-                ui.add(box,ui.text("For voice commands after you answer, enable hands-free access. Call buttons work without it.",14,MUTED,false),7);
+            ui.add(box,ui.text("Can’t see the chooser?",19,INK,true),2);
+            ui.add(box,ui.text("Open Default apps → Phone app → VoxCall. You can also switch back here. Allowing notifications alone won’t connect calls.",14,MUTED,false),4);
+            ui.add(box,ui.plain("Open Default apps",this::defaultApps),9);
+        } else if (needsPermissions || needsAccess || !hasFullscreen()) {
+            LinearLayout box = ui.card(WHITE);
+            ui.add(box,ui.text("VoxCall is your Phone app",18,INK,true),2);
+            if (needsPermissions) permissions(box);
+            if (needsAccess) {
+                ui.add(box,ui.text("If voice commands stop after you answer, optional hands-free access may help. Call buttons stay available.",14,MUTED,false),7);
                 ui.add(box,ui.plain("Hands-free access",this::explainAccess),9);
             }
             if (!hasFullscreen()) ui.add(box,ui.plain("Allow lock-screen calls",this::fullscreen),9);
@@ -151,11 +162,14 @@ public final class MainActivity extends Activity {
         ui.flex(row,ui.text("Voice commands",19,INK,true),0);
         row.addView(ui.button("Edit",0,GREEN,this::editCommands));
         ui.add(commands,row,0);
+        languageControls(commands);
+        EnumMap<Command,String> current = app.phrases();
         for (Command c : Command.values()) {
-            String phrase = app.prefs.getString(c.name(),c.phrase);
-            String prefix = app.prefs.getString("prefix","");
-            if (c.phases != Command.RINGING && !prefix.isEmpty()) phrase = prefix + " " + phrase;
-            String suffix = c == Command.ANSWER && !app.prefs.getString("code","").isEmpty() ? " + code" : "";
+            String phrase = current.get(c);
+            if (c == Command.DECLINE && app.defaultDecline()) phrase = "decline” or “" + phrase;
+            String prefix = app.prefix();
+            if ((c.phases & Command.RINGING) == 0 && !prefix.isEmpty()) phrase = prefix + " " + phrase;
+            String suffix = c == Command.ANSWER && !app.code().isEmpty() ? " + code" : "";
             LinearLayout line = ui.row();
             ui.flex(line,ui.text(c.label,14,MUTED,false),0);
             TextView value = ui.text("“" + phrase + "”" + suffix,15,INK,true);
@@ -163,6 +177,41 @@ public final class MainActivity extends Activity {
             ui.flex(line,value,4);
             ui.add(commands,line,6);
         }
+        ui.add(commands,ui.text("Decline also ends a connected or held call."
+                + (app.prefix().isEmpty() ? "" : " During calls, say “" + app.prefix() + "” before it."),13,MUTED,false),12);
+    }
+
+    private void languageControls(LinearLayout box) {
+        ui.add(box,ui.plain("Language  ·  " + app.language().label,this::languagePicker),6);
+        if (app.language() != VoiceLanguage.ENGLISH) {
+            String mode = VoiceSamples.taughtOnly() ? "Only phrases you taught are active. Tap below to teach more."
+                    : AndroidSpeech.available() ? "Check your phone’s offline language pack or teach your own phrases."
+                    : "Teach each phrase you want to use. This phone has no compatible offline speech service.";
+            ui.add(box,ui.text(mode,14,MUTED,false),8);
+        }
+        ui.add(box,ui.button(app.language() == VoiceLanguage.ENGLISH ? "Test voice & announcements"
+                : "Check voice & teach phrases",PAPER,GREEN,this::checkVoice),7);
+    }
+
+    private void checkVoice() {
+        if (app.phone != null && !app.phone.calls.isEmpty()) { app.message("Test voice after the call."); return; }
+        if (voiceSetup != null) voiceSetup.close();
+        voiceSetup = new VoiceSetup(ui,this::render);
+        voiceSetup.show();
+    }
+
+    private void languagePicker() {
+        VoiceLanguage[] choices = VoiceLanguage.values();
+        String[] labels = new String[choices.length];
+        for (int i=0;i<choices.length;i++) labels[i] = choices[i].label;
+        new AlertDialog.Builder(this).setTitle("Voice language")
+                .setSingleChoiceItems(labels,app.language().ordinal(),(dialog,index) -> {
+                    dialog.dismiss();
+                    app.prefs.edit().putString("language",choices[index].tag).apply();
+                    app.refresh();
+                    render();
+                    checkVoice();
+                }).setNegativeButton("Cancel",null).show();
     }
 
     private boolean hasFullscreen() {
@@ -175,38 +224,85 @@ public final class MainActivity extends Activity {
         try { startActivity(i); }
         catch (RuntimeException unavailable) { app.message("Open Android Settings to change this permission."); }
     }
-    private void setup() {
+    private void defaultApps() {
+        openSystem(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+    }
+    private void appInfo() {
+        openSystem(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));
+    }
+    private void choosePhone() {
+        if (app.dialer()) { defaultApps(); return; }
         RoleManager role = getSystemService(RoleManager.class);
-        if (!role.isRoleAvailable(RoleManager.ROLE_DIALER)) {
-            app.message("This device doesn’t support a default phone app.");
-        } else if (!app.dialer()) {
-            new AlertDialog.Builder(this).setTitle("Use VoxCall for calls?")
-                    .setMessage("Android will show VoxCall for incoming and ongoing calls. You can switch back under Settings → Default apps → Phone app. The assistant can stay off while you use the dialer.")
-                    .setPositiveButton("Choose phone app",(d,w) -> startActivityForResult(role.createRequestRoleIntent(RoleManager.ROLE_DIALER),11))
-                    .setNegativeButton("Cancel",null).show();
-        } else if (!app.notifications() && (Build.VERSION.SDK_INT < 33 || app.granted(Manifest.permission.POST_NOTIFICATIONS))) {
-            openSystem(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));
-        } else permissions();
+        if (role != null && role.isRoleAvailable(RoleManager.ROLE_DIALER)) {
+            try {
+                startActivityForResult(role.createRequestRoleIntent(RoleManager.ROLE_DIALER),REQUEST_PHONE_APP);
+                return;
+            } catch (android.content.ActivityNotFoundException | SecurityException ignored) {
+                // Some devices expose the default app list without a role request activity.
+            }
+        }
+        new AlertDialog.Builder(this).setTitle("Phone app chooser unavailable")
+                .setMessage("Check Default apps → Phone app. If VoxCall is missing, this device or profile may restrict changing phone apps.")
+                .setPositiveButton("Default apps",(d,w) -> defaultApps())
+                .setNegativeButton("Close",null).show();
+    }
+    private void setup() {
+        if (!app.dialer()) choosePhone();
+        else if (!app.granted(Manifest.permission.RECORD_AUDIO)) requestAccess(Manifest.permission.RECORD_AUDIO);
+        else if (!app.notifications()) notificationAccess();
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
-        if (request == 11 && result == RESULT_OK) permissions();
+        if (request != REQUEST_PHONE_APP) return;
+        // The role can grant permissions itself. Refresh actual grants before prompting for anything else.
+        if (!app.dialer()) app.message("Phone app unchanged. Check Default apps → Phone app.");
+        render();
     }
-    private void permissions() {
-        ArrayList<String> ask = new ArrayList<>();
-        for (String permission : new String[]{Manifest.permission.CALL_PHONE,Manifest.permission.RECORD_AUDIO,Manifest.permission.READ_CONTACTS})
-            if (!app.granted(permission)) ask.add(permission);
+    private void permissions(LinearLayout box) {
+        ui.add(box,ui.text("Android may grant access when you choose your Phone app.",14,MUTED,false),5);
+        permissionRow(box,"Microphone",app.granted(Manifest.permission.RECORD_AUDIO),() -> requestAccess(Manifest.permission.RECORD_AUDIO));
+        permissionRow(box,"Notifications",app.notifications(),this::notificationAccess);
+        permissionRow(box,"Outgoing calls",app.granted(Manifest.permission.CALL_PHONE),() -> requestAccess(Manifest.permission.CALL_PHONE));
+        permissionRow(box,"Contacts (optional)",app.granted(Manifest.permission.READ_CONTACTS),() -> requestAccess(Manifest.permission.READ_CONTACTS));
+    }
+    private void permissionRow(LinearLayout box,String title,boolean allowed,Runnable request) {
+        LinearLayout line = ui.row();
+        ui.flex(line,ui.text(title,14,INK,false),0);
+        if (allowed) line.addView(ui.text("Allowed",14,GREEN,true));
+        else {
+            Button allow = ui.plain("Allow",request);
+            allow.setContentDescription("Allow " + title);
+            line.addView(allow);
+        }
+        ui.add(box,line,5);
+    }
+    private void notificationSettings() {
+        openSystem(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));
+    }
+    private void notificationAccess() {
         if (Build.VERSION.SDK_INT >= 33 && !app.granted(Manifest.permission.POST_NOTIFICATIONS))
-            ask.add(Manifest.permission.POST_NOTIFICATIONS);
-        if (!ask.isEmpty()) requestPermissions(ask.toArray(new String[0]),12);
+            requestAccess(Manifest.permission.POST_NOTIFICATIONS);
+        else notificationSettings();
+    }
+    private void requestAccess(String permission) {
+        if (!app.dialer()) { choosePhone(); return; }
+        requestPermissions(new String[]{permission},REQUEST_ACCESS);
     }
     @Override public void onRequestPermissionsResult(int request,String[] names,int[] results) {
         super.onRequestPermissionsResult(request,names,results);
-        if (request == 12) render();
+        if (request != REQUEST_ACCESS) return;
+        render();
+        if (names.length == 0 || app.granted(names[0]) || shouldShowRequestPermissionRationale(names[0])) return;
+        boolean notifications = Manifest.permission.POST_NOTIFICATIONS.equals(names[0]);
+        new AlertDialog.Builder(this).setTitle("Access is off")
+                .setMessage(notifications ? "You can enable call alerts in VoxCall’s notification settings."
+                        : "To change this later, open VoxCall’s app info and tap Permissions.")
+                .setPositiveButton("Settings",(d,w) -> { if (notifications) notificationSettings(); else appInfo(); })
+                .setNegativeButton("Close",null).show();
     }
     private void explainAccess() {
         new AlertDialog.Builder(this).setTitle("Touch-free call controls")
-            .setMessage("For people who cannot reach or tap the screen during a call. Android normally reserves the microphone for the call. This optional service lets VoxCall listen for your commands locally during calls when the assistant is on. It cannot read your screen or tap other apps. No audio is saved. Anyone audible near the phone could trigger commands, including a caller on speaker. Set a distinct command prefix for extra protection.")
+            .setMessage("For people who cannot tap the screen, this optional service can help share the microphone during calls. With the assistant on, commands are processed locally. No audio is saved. The service cannot read your screen or tap apps. Nearby voices and a caller on speaker can trigger commands.\n\nIn Accessibility, find “" + getString(R.string.access_label) + "” under installed or downloaded apps. Review the system prompt. In VoxCall Settings, keep “Listen during active calls” on.\n\nSome phones still block the microphone during calls or while muted. Use the call buttons if needed.")
             .setPositiveButton("Open accessibility",(d,w) -> openSystem(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
             .setNegativeButton("Not now",null).show();
     }
@@ -231,7 +327,7 @@ public final class MainActivity extends Activity {
             String value = field.getText().toString().trim();
             if (!value.matches("[+0-9*#(), .;-]+")) { field.setError("Enter a phone number"); return; }
             if (!app.dialer()) { setup(); return; }
-            if (!app.granted(Manifest.permission.CALL_PHONE)) { permissions(); return; }
+            if (!app.granted(Manifest.permission.CALL_PHONE)) { requestAccess(Manifest.permission.CALL_PHONE); return; }
             try { getSystemService(TelecomManager.class).placeCall(Uri.fromParts("tel",value,null),new Bundle()); }
             catch (RuntimeException e) { app.message("Android could not place this call."); }
         }),10);
@@ -264,6 +360,9 @@ public final class MainActivity extends Activity {
 
     private void settings() {
         ui.title("Settings");
+        LinearLayout speech = ui.card(WHITE);
+        ui.add(speech,ui.text("Voice & announcements",19,INK,true),4);
+        languageControls(speech);
         LinearLayout box = ui.card(WHITE);
         ui.add(box,ui.text("Hands-free calling",19,INK,true),4);
         option(box,"announce","Announce incoming caller");
@@ -274,11 +373,15 @@ public final class MainActivity extends Activity {
         ui.add(box,ui.text("The recognition model runs on your phone. Nearby voices can activate commands. For privacy, add a prefix and avoid reusing a PIN.",14,MUTED,false),10);
         LinearLayout system = ui.card(WHITE);
         ui.add(system,ui.text("Android settings",19,INK,true),2);
-        ui.add(system,ui.plain("Hands-free access",this::explainAccess),10);
-        ui.add(system,ui.plain("Default phone app",() -> openSystem(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))),8);
-        ui.add(system,ui.plain("App permissions",() -> openSystem(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))),8);
+        boolean dialer = app.dialer();
+        ui.add(system,ui.text(dialer ? "Default Phone app · VoxCall" : "Choose VoxCall to handle incoming and ongoing calls.",14,dialer ? GREEN : MUTED,false),6);
+        ui.add(system,ui.plain("Choose Phone app",this::choosePhone),8);
+        if (dialer) permissions(system);
+        else ui.add(system,ui.plain("Open Default apps",this::defaultApps),8);
+        ui.add(system,ui.plain(app.access == null ? "Hands-free access" : "Hands-free access · On",this::explainAccess),10);
+        ui.add(system,ui.plain("App permissions",this::appInfo),8);
         if (Build.VERSION.SDK_INT >= 34) ui.add(system,ui.plain("Lock-screen calls",this::fullscreen),8);
-        ui.center(ui.body,"VoxCall 1.0  ·  Offline English recognition by Vosk",12,MUTED,false);
+        ui.center(ui.body,"VoxCall 1.1  ·  On-device speech",12,MUTED,false);
     }
 
     private void option(LinearLayout box,String key,String name) {
@@ -300,22 +403,25 @@ public final class MainActivity extends Activity {
         LinearLayout form = ui.column();
         form.setPadding(ui.dp(22),0,ui.dp(22),ui.dp(12));
         scroller.addView(form);
-        ui.add(form,ui.text("Use distinct English phrases. Speak digits one at a time. A short phrase like “off” works, but is easier to trigger accidentally.",14,MUTED,false),10);
+        VoiceLanguage lang = app.language();
+        EnumMap<Command,String> current = app.phrases();
+        ui.add(form,ui.text("Use distinct " + lang.name + " phrases. Speak digits one at a time. Decline also ends a connected call."
+                + (lang == VoiceLanguage.ENGLISH ? "" : " Teach changed phrases again if you use voice samples."),14,MUTED,false),10);
         EnumMap<Command,EditText> fields = new EnumMap<>(Command.class);
         for (Command c : Command.values()) {
             if (c == Command.ANSWER || c == Command.SPEAKER)
                 ui.add(form,ui.text(c == Command.ANSWER ? "Incoming" : "During calls",18,GREEN,true),14);
-            fields.put(c,phraseField(form,c.label,app.prefs.getString(c.name(),c.phrase),c.phrase));
+            fields.put(c,phraseField(form,c.label,current.get(c),lang.phrase(c)));
         }
-        EditText prefix = phraseField(form,"In-call prefix",app.prefs.getString("prefix",""),"Optional, e.g. hey phone");
-        EditText code = phraseField(form,"Spoken code after answer",app.prefs.getString("code",""),"Optional");
+        EditText prefix = phraseField(form,"In-call prefix",app.prefix(),"Optional");
+        EditText code = phraseField(form,"Spoken code after answer",app.code(),"Optional");
         code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Voice commands").setView(scroller)
                 .setNegativeButton("Cancel",null).setPositiveButton("Save",null).setNeutralButton("Defaults",null).create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
-            for (Command c : fields.keySet()) fields.get(c).setText(c.phrase);
+            for (Command c : fields.keySet()) fields.get(c).setText(lang.phrase(c));
             prefix.setText("");
             code.setText("");
         });
@@ -325,8 +431,8 @@ public final class MainActivity extends Activity {
             inputs.add(code);
             for (EditText field : inputs) {
                 String raw = field.getText().toString().trim();
-                if (!raw.matches("[a-zA-Z0-9' -]*") || !raw.isEmpty() && !raw.matches(".*[A-Za-z0-9].*")) {
-                    field.setError("Use English words or digits");
+                if (!Command.valid(raw,lang)) {
+                    field.setError("Use " + lang.name + " words or digits");
                     field.requestFocus();
                     return;
                 }
@@ -335,13 +441,15 @@ public final class MainActivity extends Activity {
             String before = prefix.getText().toString().trim(), after = code.getText().toString().trim();
             for (Command c : fields.keySet()) phrases.put(c,fields.get(c).getText().toString().trim());
             try {
-                for (int phase : new int[]{Command.RINGING, Command.ACTIVE, Command.HELD}) Command.grammar(phrases,before,after,phase);
+                for (int phase : new int[]{Command.RINGING, Command.ACTIVE, Command.HELD}) Command.grammar(phrases,before,after,phase,lang);
             } catch (IllegalArgumentException e) { app.message(e.getMessage()); return; }
-            SharedPreferences.Editor edit = app.prefs.edit().putString("code",after).putString("prefix",before);
-            for (Command c : fields.keySet()) edit.putString(c.name(),phrases.get(c));
+            VoiceSamples.invalidate(phrases,before,after);
+            SharedPreferences.Editor edit = app.prefs.edit().putString(lang.key("code"),after).putString(lang.key("prefix"),before);
+            for (Command c : fields.keySet()) edit.putString(lang.key(c.name()),phrases.get(c));
             edit.apply();
             dialog.dismiss();
             app.refresh();
+            render();
             app.message("Commands saved");
         });
     }
