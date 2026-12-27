@@ -1,0 +1,52 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'app.voxcall.phone'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+    defaultConfig {
+        applicationId 'app.voxcall.phone'
+        minSdk 29
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86' }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+    packaging { jniLibs { useLegacyPackaging = true } }
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('voice-assets'))
+}
+dependencies {
+    implementation 'com.alphacephei:vosk-android:0.3.75@aar'
+    implementation 'net.java.dev.jna:jna:5.18.1@aar'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// Cache outside the source tree. Verify before unzipping, even for local copies.
+def archive = layout.buildDirectory.file('vosk-model-small-en-us-0.15.zip')
+def prepareModel = tasks.register('prepareModel') {
+    outputs.dir(layout.buildDirectory.dir('voice-assets/model'))
+    doLast {
+        def zip = archive.get().asFile
+        zip.parentFile.mkdirs()
+        if (!zip.exists()) {
+            new URL('https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip').withInputStream { stream ->
+                zip.withOutputStream { it << stream }
+            }
+        }
+        def hash = java.security.MessageDigest.getInstance('SHA-256').digest(zip.bytes).encodeHex().toString()
+        if (hash != '30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498') {
+            throw new GradleException("Unexpected speech model. Check the archive at " + zip)
+        }
+        copy {
+            from zipTree(zip)
+            into layout.buildDirectory.dir('voice-assets/model')
+            eachFile { it.path = it.path.substring(it.path.indexOf('/') + 1) }
+            includeEmptyDirs = false
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn prepareModel }

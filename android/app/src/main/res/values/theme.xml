@@ -1,0 +1,14 @@
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#007F71</item>
+        <item name="android:windowBackground">#F5F8FA</item>
+        <item name="android:statusBarColor">#F5F8FA</item>
+        <item name="android:navigationBarColor">#F5F8FA</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <string name="access_label">VoxCall hands-free controls</string>
+    <string name="access_summary">Control calls by voice when you cannot touch your phone.</string>
+    <string name="access_description">For people who need hands-free access to call controls. With the assistant on, this service listens locally for your phrases through the microphone during calls. It does not read other apps, perform screen gestures, save audio or send audio online. Anyone heard near the microphone may trigger commands. You can stop listening from the call notification.</string>
+</resources>

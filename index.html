@@ -1,304 +1,314 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0ea5e9" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="VoxCall" />
-  <title>VoxCall — Voice Call Assistant</title>
-  <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
-  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-  <link rel="stylesheet" href="./styles.css" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="VoxCall">
+  <title>VoxCall — Call assistant</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="preload" href="./fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./styles.css">
+  <script>
+    try {
+      if (localStorage.getItem('voxcall_theme') === 'dark') document.documentElement.dataset.theme = 'dark';
+    } catch {}
+  </script>
 </head>
 <body>
-  <div class="app-shell">
-    <header class="top-bar">
-      <div class="brand">
-        <img src="./icons/icon-192.png" alt="VoxCall icon" class="brand-icon" />
-        <div>
-          <h1>VoxCall</h1>
-          <span id="micStatusBadge" class="status-pill status-idle">Voice Ready</span>
-        </div>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-phone" viewBox="0 0 24 24">
+      <path d="M5 3h2.5c.8 0 1.4.5 1.6 1.3l.8 3.2c.2.7 0 1.2-.5 1.7L8 10.6a14 14 0 0 0 5.4 5.4l1.4-1.4c.5-.5 1.1-.7 1.7-.5l3.2.8c.8.2 1.3.8 1.3 1.6V19a2 2 0 0 1-2 2C10.2 21 3 13.8 3 5a2 2 0 0 1 2-2Z"/>
+    </symbol>
+    <symbol id="i-incoming" viewBox="0 0 24 24"><use href="#i-phone"/><path d="m21 3-6.5 6.5M14 5v5h5"/></symbol>
+    <symbol id="i-end" viewBox="0 0 24 24">
+      <path d="M2.4 16.7c-1-.9-1.3-3.4-.4-4.7 4-5.3 16-5.3 20 0 .9 1.3.6 3.8-.4 4.7-.6.4-1.3.4-2 .1l-2.8-1.3c-.7-.3-1-.8-1-1.5v-1.6c-2.3-.8-5.3-.8-7.6 0V14c0 .7-.3 1.2-1 1.5l-2.8 1.3c-.7.3-1.4.3-2-.1Z"/>
+    </symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3"/></symbol>
+    <symbol id="i-mic-off" viewBox="0 0 24 24"><path d="m3 3 18 18M9.3 3.7A3 3 0 0 1 15 5v5M9 9v3a3 3 0 0 0 5 2m5-4v2c0 .8-.1 1.5-.4 2.2M5 10v2a7 7 0 0 0 11.9 5M12 19v3"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-8v6"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="m11 4-6 5H2v6h3l6 5ZM16 10l5 5m0-5-5 5"/></symbol>
+    <symbol id="i-speaker" viewBox="0 0 24 24"><path d="m11 4-6 5H2v6h3l6 5ZM15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="7.4" r="4"/><path d="M4.5 21v-1.4c0-3 3.3-5 7.5-5s7.5 2 7.5 5V21"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="7.5" r="3.7"/><path d="M2 20.5v-1.2c0-3 3-4.8 7-4.8s7 1.8 7 4.8v1.2m-.5-16.6a3.7 3.7 0 0 1 0 7.2m2.5 3.8c2.3.7 4 2.1 4 4.4v1.2"/></symbol>
+    <symbol id="i-unknown" viewBox="0 0 24 24"><circle cx="9" cy="7.5" r="3.7"/><path d="M2 20.5v-1.2c0-3 3-4.8 7-4.8s7 1.8 7 4.8v1.2M16.5 7a2.7 2.7 0 1 1 4 2.4c-.8.5-1.3 1-1.3 2.1m0 3h.01"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.2 7M3 5v6h5m4-4v5l3 2"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="m10 2-.7 2.4-2.1 1.2-2.5-.5-2 3.6L4.4 11v2l-1.7 2.3 2 3.6 2.5-.5 2.1 1.2.7 2.4h4l.7-2.4 2.1-1.2 2.5.5 2-3.6-1.7-2.3v-2l1.7-2.3-2-3.6-2.5.5-2.1-1.2L14 2Z"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 13 4-4m-3.5-2.5L13 4a5 5 0 1 1 7 7l-2.5 2.5M6.5 10.5 4 13a5 5 0 0 0 7 7l2.5-2.5M9 15l6-6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 13.2A9.2 9.2 0 0 1 10.8 3 9.2 9.2 0 1 0 21 13.2Z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="m4 16 12.6-12.6a2 2 0 0 1 2.8 0l1.2 1.2a2 2 0 0 1 0 2.8L8 20l-5 1Zm10.5-10.5 4 4"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/></symbol>
+    <symbol id="i-pad" viewBox="0 0 24 24"><path stroke-width="3.5" d="M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12m0-12L6 18"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7"/></symbol>
+    <symbol id="i-backspace" viewBox="0 0 24 24"><path d="m2 12 6-8h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H8Zm9-3 6 6m0-6-6 6"/></symbol>
+  </svg>
+  <header class="top-bar">
+    <div class="bar-inner">
+      <button class="brand" type="button" data-go="call" aria-label="VoxCall home">
+        <svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#008477"/><path d="M7.6 16v4m5.2-9v14M18 7v22m5.2-16v10m5.2-7v4" stroke="white" stroke-linecap="round" stroke-width="3.1"/></svg>
+        VoxCall
+      </button>
+      <nav aria-label="Main navigation">
+        <button class="nav-btn active" data-tab="call" aria-current="page"><svg><use href="#i-phone"/></svg>Assistant</button>
+        <button class="nav-btn" data-tab="contacts"><svg><use href="#i-users"/></svg>Contacts</button>
+        <button class="nav-btn" data-tab="history"><svg><use href="#i-history"/></svg>History</button>
+        <button class="nav-btn" data-tab="settings"><svg><use href="#i-settings"/></svg>Settings</button>
+        <button class="nav-btn" data-tab="bridge"><svg><use href="#i-link"/></svg>Bridge</button>
+      </nav>
+      <div class="tools">
+        <button id="themeBtn" class="icon-btn" aria-label="Dark mode" title="Dark mode" aria-pressed="false"><svg><use href="#i-moon"/></svg></button>
+        <button id="installBtn" class="secondary"><svg><use href="#i-download"/></svg>Install app</button>
       </div>
-      <div class="header-actions">
-        <button id="wakeLockBtn" class="icon-btn" type="button" title="Keep screen awake">
-          <span id="wakeLockLabel">Awake: Off</span>
-        </button>
-        <button id="installBtn" class="btn-primary btn-sm" type="button">
-          Install App
-        </button>
-      </div>
-    </header>
-
-    <div id="browserNotice" class="notice-banner" role="status">
-      <strong>Mobile Web Scope:</strong> This installable PWA handles caller voice announcements, saved contact matching, unknown last-2-digit alerts, and voice-code answering inside the app. Standard mobile browsers cannot intercept native cellular calls without an Android bridge (see <em>Bridge</em> tab).
-      <button id="dismissNoticeBtn" class="notice-close" type="button" aria-label="Dismiss notice">✕</button>
     </div>
+  </header>
 
-    <main class="tab-container">
-      <!-- TAB 1: CALL SCREEN & SIMULATOR -->
-      <section id="tab-call" class="tab-panel active" aria-label="Call Screen">
-        <article id="callStage" class="card call-stage state-idle">
-          <div class="call-pulse-wrap">
-            <div class="pulse-ring"></div>
-            <div id="callerAvatar" class="caller-avatar">?</div>
+  <main>
+    <button id="returnCallBtn" class="return-call" data-go="call" hidden><svg><use href="#i-phone"/></svg><span></span><svg><use href="#i-chevron"/></svg></button>
+    <section id="tab-call" class="tab-panel active" aria-label="Call assistant">
+      <div class="heading">
+        <h1>Call assistant</h1>
+        <button id="assistantToggle" type="button" role="switch" aria-label="Voice assistant" aria-checked="true">
+          <span id="assistantLabel">Assistant on</span><span class="switch"></span>
+        </button>
+      </div>
+
+      <div class="dashboard">
+        <article id="callStage" class="call-stage state-idle" aria-label="Call status">
+          <div class="stage-top">
+            <span id="callStateLabel" role="status">Standby</span>
+            <span class="mic-status"><svg><use id="micIcon" href="#i-mic-off"/></svg><span id="micStatusBadge">Mic off</span></span>
           </div>
-
-          <p id="callStateLabel" class="call-state-label">No Active Call</p>
-          <h2 id="callerDisplayName" class="caller-name">Waiting for call...</h2>
-          <p id="callerDisplayNumber" class="caller-number">Enter or pick a caller below to test</p>
-          <p id="announcementPreview" class="announcement-preview"></p>
-
-          <div class="transcript-box">
-            <div class="transcript-header">
-              <span>Expected command: <strong id="expectedCommandBadge">"answer it"</strong></span>
-              <span id="micListeningDot" class="mic-dot">Mic off</span>
-            </div>
-            <p id="liveTranscript" class="live-transcript">Start a call or tap "Test Mic" to speak your answer command.</p>
-          </div>
-
-          <div id="incomingActions" class="call-actions hidden">
-            <button id="answerManualBtn" class="btn-success" type="button">Answer Now</button>
-            <button id="silenceSpeechBtn" class="btn-secondary" type="button">Mute Voice</button>
-            <button id="rejectManualBtn" class="btn-danger" type="button">Decline</button>
-          </div>
-
-          <div id="activeCallActions" class="call-actions hidden">
-            <span id="activeCallTimer" class="call-timer">00:00</span>
-            <button id="endCallBtn" class="btn-danger" type="button">End Call</button>
-          </div>
-        </article>
-
-        <article class="card">
-          <div class="card-header">
-            <h3>Simulate Incoming Call</h3>
-            <span class="hint">Tests real voice announcement &amp; mic answering</span>
-          </div>
-
-          <div class="sim-form">
-            <label for="simNumberInput">Incoming Phone Number</label>
-            <div class="input-row">
-              <input id="simNumberInput" type="tel" placeholder="+91 98765 43210" autocomplete="off" />
-              <button id="simCallBtn" class="btn-primary" type="button">Ring Call</button>
-            </div>
-          </div>
-
-          <div class="quick-presets">
-            <button id="presetSavedBtn" class="btn-secondary btn-sm" type="button">Test Saved Contact</button>
-            <button id="presetUnknownBtn" class="btn-secondary btn-sm" type="button">Test Unknown Caller</button>
-            <button id="toggleMicTestBtn" class="btn-secondary btn-sm" type="button">Test Mic Listener</button>
-          </div>
-        </article>
-      </section>
-
-      <!-- TAB 2: CONTACTS -->
-      <section id="tab-contacts" class="tab-panel" aria-label="Contacts">
-        <article class="card">
-          <div class="card-header">
-            <h3>Phone Contacts Sync</h3>
-            <span class="hint">Match caller numbers to saved names</span>
-          </div>
-          <div class="button-grid">
-            <button id="pickContactsBtn" class="btn-primary" type="button">
-              Pick from Phone Contacts
-            </button>
-            <label class="btn-secondary file-btn">
-              Import .VCF File
-              <input id="vcfFileInput" type="file" accept=".vcf,text/vcard" hidden />
-            </label>
-          </div>
-          <p id="contactSyncStatus" class="status-note">
-            Tip: On Android Chrome, "Pick from Phone Contacts" opens your phone address book. On any device, you can also import an exported <code>.vcf</code> file or add contacts below.
-          </p>
-        </article>
-
-        <article class="card">
-          <h3>Add Contact Manually</h3>
-          <form id="addContactForm" class="stack-form">
-            <div class="form-row">
-              <div>
-                <label for="contactNameInput">Contact Name</label>
-                <input id="contactNameInput" type="text" required placeholder="e.g. Mom, Alex, Office" />
-              </div>
-              <div>
-                <label for="contactPhoneInput">Phone Number</label>
-                <input id="contactPhoneInput" type="tel" required placeholder="e.g. +91 98765 43210" />
+          <div class="visual" aria-hidden="true">
+            <svg class="waves" viewBox="0 0 640 210" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="sea">
+                  <stop stop-color="#17b9bd" stop-opacity=".12"/>
+                  <stop offset=".22" stop-color="#23edce"/>
+                  <stop offset=".51" stop-color="#6bffff" stop-opacity=".35"/>
+                  <stop offset=".78" stop-color="#20ebcc"/>
+                  <stop offset="1" stop-color="#05c1df" stop-opacity=".24"/>
+                </linearGradient>
+              </defs>
+              <g id="ribbons" fill="none" stroke="url(#sea)"></g>
+            </svg>
+            <div class="orbit">
+              <div class="orb">
+                <svg class="phone-mark"><use href="#i-phone"/></svg>
+                <svg class="mic-mark"><use href="#i-mic"/></svg>
+                <span id="callerAvatar"></span>
               </div>
             </div>
-            <button class="btn-primary" type="submit">Save Contact</button>
+          </div>
+          <div class="stage-copy" aria-live="polite">
+            <h2 id="callerDisplayName">Waiting for a call</h2>
+            <p id="callerDisplayNumber"></p>
+            <p id="announcementPreview"></p>
+            <p id="liveTranscript"></p>
+          </div>
+          <button id="toggleMicTestBtn" class="glass" aria-pressed="false"><svg><use href="#i-mic"/></svg><span>Test microphone</span></button>
+          <div id="incomingActions" class="call-actions" hidden>
+            <button id="answerManualBtn" class="answer"><svg><use href="#i-phone"/></svg>Answer</button>
+            <button id="silenceSpeechBtn" class="glass" title="Mute announcements" aria-label="Mute announcements"><svg><use href="#i-mute"/></svg></button>
+            <button id="rejectManualBtn" class="danger"><svg><use href="#i-end"/></svg>Decline</button>
+          </div>
+          <div id="activeCallActions" class="call-actions" hidden>
+            <span id="activeCallTimer">00:00</span>
+            <button id="endCallBtn" class="danger"><svg><use href="#i-end"/></svg>End call</button>
+          </div>
+        </article>
+
+        <article class="card simulator">
+          <h2>Call simulator</h2>
+          <form id="simForm">
+            <label for="simNumberInput">Phone number</label>
+            <div class="field">
+              <input id="simNumberInput" type="tel" placeholder="Enter phone number" autocomplete="off" required>
+              <button id="openKeypad" type="button" class="icon-btn" aria-label="Open dial pad" title="Dial pad"><svg><use href="#i-pad"/></svg></button>
+            </div>
+            <button id="simCallBtn" class="primary" type="submit"><svg><use href="#i-incoming"/></svg>Simulate call</button>
           </form>
-        </article>
-
-        <article class="card">
-          <div class="card-header">
-            <h3>Saved Contacts (<span id="contactCount">0</span>)</h3>
-            <input id="contactSearchInput" type="search" class="search-input" placeholder="Search name or number..." />
+          <div class="separator">Quick tests</div>
+          <div class="presets">
+            <button id="presetSavedBtn" class="preset"><span class="disc mint"><svg><use href="#i-user"/></svg></span>Saved contact<svg><use href="#i-chevron"/></svg></button>
+            <button id="presetUnknownBtn" class="preset"><span class="disc violet"><svg><use href="#i-unknown"/></svg></span>Unknown caller<svg><use href="#i-chevron"/></svg></button>
           </div>
-          <ul id="contactsList" class="list-items"></ul>
         </article>
-      </section>
-
-      <!-- TAB 3: VOICE & SECRET CODE -->
-      <section id="tab-settings" class="tab-panel" aria-label="Voice and Code Settings">
-        <article class="card">
-          <div class="card-header">
-            <h3>Voice Answer Command &amp; Code</h3>
-            <span class="hint">Modify or clear your secret code anytime</span>
+        <article class="card commands">
+          <div class="row">
+            <h2><svg><use href="#i-wave"/></svg>Voice commands</h2>
+            <button class="link" data-go="settings"><svg><use href="#i-edit"/></svg>Edit commands</button>
           </div>
+          <dl>
+            <div><dt><span class="disc mint"><svg><use href="#i-phone"/></svg></span>Answer call</dt><dd id="expectedCommandBadge"></dd></div>
+            <div><dt><span class="disc coral"><svg><use href="#i-end"/></svg></span>Decline call</dt><dd id="rejectCommand"></dd></div>
+            <div><dt><span class="disc violet"><svg><use href="#i-mute"/></svg></span>Mute voice</dt><dd>“Quiet”</dd></div>
+          </dl>
+        </article>
+      </div>
 
-          <form id="settingsForm" class="stack-form">
+      <aside id="browserNotice">
+        <svg><use href="#i-info"/></svg>
+        <span>Simulations stay in your browser. For real calls, <button class="link" data-go="bridge">set up VoxCall for Android</button>.</span>
+        <button id="dismissNoticeBtn" class="icon-btn" aria-label="Dismiss notice"><svg><use href="#i-close"/></svg></button>
+      </aside>
+      <aside id="bridgeNotice" hidden>
+        <svg><use href="#i-info"/></svg>
+        <span>These controls work inside VoxCall. Use your phone to answer or decline the cellular call.</span>
+      </aside>
+    </section>
+
+    <section id="tab-contacts" class="tab-panel" aria-label="Contacts">
+      <div class="heading">
+        <h1>Contacts <span id="contactCount"></span></h1>
+        <button class="primary" id="addContactBtn"><svg><use href="#i-plus"/></svg>Add contact</button>
+      </div>
+      <article class="card">
+        <div class="contacts-bar">
+          <input id="contactSearchInput" type="search" placeholder="Search by name or number" aria-label="Search contacts">
+          <button class="secondary" id="pickContactsBtn"><svg><use href="#i-users"/></svg>From phone</button>
+          <button class="secondary" id="importBtn"><svg><use href="#i-download"/></svg>Import .vcf</button>
+          <input id="vcfFileInput" type="file" accept=".vcf,text/vcard" hidden>
+        </div>
+        <p id="contactSyncStatus" class="note" role="status"></p>
+        <ul id="contactsList" class="list"></ul>
+      </article>
+    </section>
+
+    <section id="tab-history" class="tab-panel" aria-label="Call history">
+      <div class="heading">
+        <h1>Call history</h1>
+        <button id="clearHistoryBtn" class="secondary"><svg><use href="#i-trash"/></svg>Clear history</button>
+      </div>
+      <article class="card"><ul id="historyList" class="list"></ul></article>
+    </section>
+
+    <section id="tab-settings" class="tab-panel" aria-label="Voice settings">
+      <div class="heading"><h1>Settings</h1></div>
+      <form id="settingsForm">
+        <div class="settings-grid">
+          <article class="card stack">
+            <h2><svg><use href="#i-wave"/></svg>Voice commands</h2>
             <div>
-              <label for="triggerPhraseInput">Answer Trigger Phrase</label>
-              <input id="triggerPhraseInput" type="text" required placeholder="answer it" />
-              <small class="field-help">Default: <code>answer it</code></small>
+              <label for="triggerPhraseInput">Answer phrase</label>
+              <input id="triggerPhraseInput" type="text" required placeholder="answer it">
             </div>
-
             <div>
-              <label for="secretCodeInput">Optional Personal Secret Code</label>
-              <div class="input-row">
-                <input id="secretCodeInput" type="text" placeholder="Leave blank to just say 'answer it'" />
-                <button id="clearCodeBtn" class="btn-secondary btn-sm" type="button">Clear Code</button>
-              </div>
-              <small class="field-help">
-                If set (e.g. <code>77</code> or <code>alpha</code>), you must say <strong>"<span id="previewTrigger">answer it</span> <span id="previewCode">77</span>"</strong>. Leave empty if you want just <strong>"answer it"</strong>.
-              </small>
+              <label for="rejectPhraseInput">Decline phrase</label>
+              <input id="rejectPhraseInput" type="text" placeholder="reject it">
             </div>
-
-            <div class="form-row">
-              <div>
-                <label for="rejectPhraseInput">Decline Voice Phrase</label>
-                <input id="rejectPhraseInput" type="text" placeholder="reject it" />
-              </div>
-              <div class="checkbox-field">
-                <label class="checkbox-label">
-                  <input id="requireCodeForReject" type="checkbox" />
-                  Require secret code to decline
-                </label>
-              </div>
-            </div>
-
-            <hr class="divider" />
-
-            <h3>Voice Announcer Settings</h3>
             <div>
-              <label for="voiceSelect">Announcement Voice</label>
-              <select id="voiceSelect"></select>
-            </div>
-
-            <div class="form-row">
-              <div>
-                <label for="speechRateInput">Speech Speed (<span id="speechRateVal">1.0</span>x)</label>
-                <input id="speechRateInput" type="range" min="0.7" max="1.4" step="0.05" value="1" />
+              <label for="secretCodeInput">Personal code <span>(optional)</span></label>
+              <div class="field">
+                <input id="secretCodeInput" type="password" autocomplete="off" placeholder="Add a spoken code">
+                <button type="button" id="clearCodeBtn" class="link">Clear</button>
               </div>
-              <div>
-                <label for="repeatIntervalInput">Repeat Every (sec)</label>
-                <input id="repeatIntervalInput" type="number" min="2" max="15" value="5" />
-              </div>
+              <p class="note" id="codePreview"></p>
             </div>
+            <label class="checkbox"><input id="requireCodeForReject" type="checkbox">Require the code to decline calls</label>
+            <p class="note">Say “Quiet” to mute announcements. This command is always available while listening.</p>
+          </article>
 
-            <div class="form-row">
-              <div>
-                <label for="maxRepeatsInput">Max Announcements</label>
-                <input id="maxRepeatsInput" type="number" min="1" max="10" value="4" />
-              </div>
-              <div class="checkbox-field">
-                <label class="checkbox-label">
-                  <input id="pauseMicWhileSpeaking" type="checkbox" checked />
-                  Pause mic while speaking (reduces speaker echo)
-                </label>
-              </div>
+          <article class="card stack">
+            <h2><svg><use href="#i-speaker"/></svg>Announcements</h2>
+            <div>
+              <label for="voiceSelect">Voice</label>
+              <select id="voiceSelect"><option value="">System default</option></select>
             </div>
-
-            <div class="button-grid">
-              <button type="submit" class="btn-primary">Save Settings</button>
-              <button id="testSpeechBtn" type="button" class="btn-secondary">Test Voice Output</button>
+            <div>
+              <label class="row" for="speechRateInput">Speech speed <output id="speechRateVal" for="speechRateInput"></output></label>
+              <input id="speechRateInput" type="range" min="0.7" max="1.4" step="0.05" value="1">
             </div>
-          </form>
-        </article>
-      </section>
+            <div class="pair">
+              <div><label for="repeatIntervalInput">Interval (seconds)</label><input id="repeatIntervalInput" type="number" min="2" max="15" required></div>
+              <div><label for="maxRepeatsInput">Max announcements</label><input id="maxRepeatsInput" type="number" min="1" max="10" required></div>
+            </div>
+            <label class="checkbox"><input id="pauseMicWhileSpeaking" type="checkbox">Pause mic during announcements to reduce echo</label>
+            <label class="checkbox"><input id="keepAwake" type="checkbox">Keep screen awake during calls</label>
+            <button id="testSpeechBtn" type="button" class="secondary"><svg><use href="#i-speaker"/></svg>Preview voice</button>
+          </article>
+        </div>
+        <div class="save-row"><button type="submit" class="primary">Save settings</button></div>
+      </form>
+    </section>
 
-      <!-- TAB 4: CALL LOG -->
-      <section id="tab-history" class="tab-panel" aria-label="Call Log">
-        <article class="card">
-          <div class="card-header">
-            <h3>Recent Call Activity</h3>
-            <button id="clearHistoryBtn" class="btn-secondary btn-sm" type="button">Clear Log</button>
-          </div>
-          <ul id="historyList" class="list-items"></ul>
-        </article>
-      </section>
+    <section id="tab-bridge" class="tab-panel" aria-label="Phone bridge">
+      <div class="heading"><h1>Phone bridge</h1></div>
+      <article class="card guide">
+        <h2>VoxCall for Android</h2>
+        <p>Install the native VoxCall APK on an Android 10 or newer phone to answer cellular calls by voice. The browser simulator and Android app have separate settings.</p>
+        <ol>
+          <li>Open the Android app, tap <strong>Set up calling</strong> and choose VoxCall as your default Phone app.</li>
+          <li>Allow phone, microphone and notification access. Allow contacts for caller names.</li>
+          <li>For touch-free control after a call connects, review <strong>Hands-free access</strong> and enable it in Android Accessibility if available.</li>
+          <li>Turn <strong>Assistant on</strong>. After a caller announcement, say “answer it” to answer on speaker. Edit the phrases in the Android app’s Settings.</li>
+        </ol>
+        <p>Expand the Android notification to switch the assistant, speaker or mute on and off. If Android reserves the microphone for the call, use the buttons.</p>
+        <h3>Optional browser automation</h3>
+        <p>Use this only for browser announcements. The native app already receives calls through Android.</p>
+        <ol>
+          <li>In MacroDroid or Tasker, create an automation for incoming calls and grant the phone permissions it needs.</li>
+          <li>Add an action to open this address. Replace <code>%CALL_NUMBER%</code> with the automation’s caller number variable.
+            <code id="deepLinkExample"></code>
+          </li>
+          <li>Test the announcement. Answer and decline controls work inside VoxCall. Controlling the phone itself requires a separate native integration.</li>
+        </ol>
+        <button id="testDeepLinkBtn" class="primary"><svg><use href="#i-incoming"/></svg>Test incoming call</button>
+        <h3>iPhone and iPad</h3>
+        <p>You can run simulations and import contacts, but the web app can’t control cellular calls on iOS.</p>
+      </article>
+    </section>
+  </main>
 
-      <!-- TAB 5: PHONE BRIDGE -->
-      <section id="tab-bridge" class="tab-panel" aria-label="Android and iOS Call Bridge">
-        <article class="card">
-          <h3>Real Phone Call Integration Guide</h3>
-          <p class="bridge-intro">
-            Web browsers and PWAs run inside a security sandbox: no website can natively intercept cellular phone calls or tap the OS Answer button on its own. To use VoxCall for <strong>real incoming phone calls</strong> on Android, pair this PWA with an automation app or wrap it natively:
-          </p>
-
-          <div class="bridge-step">
-            <h4>Option 1: Android Automation (MacroDroid / Tasker)</h4>
-            <ol>
-              <li>Install <strong>MacroDroid</strong> or <strong>Tasker</strong> on Android and grant Phone State &amp; Call Answer permissions.</li>
-              <li>Create a trigger: <strong>Call Incoming (Any Number)</strong>.</li>
-              <li>Action 1: Open this PWA URL passing the caller number:<br />
-                <code id="deepLinkExample" class="code-block">?incoming=%CALL_NUMBER%&amp;autostart=1</code>
-              </li>
-              <li>Action 2 (optional): Connect MacroDroid webhook/intent to answer the native call when triggered.</li>
-            </ol>
-            <button id="testDeepLinkBtn" class="btn-secondary btn-sm" type="button">
-              Simulate Deep-Link Launch
-            </button>
-          </div>
-
-          <div class="bridge-step">
-            <h4>Option 2: Full Native Android App (Capacitor + InCallService)</h4>
-            <p>
-              To answer cellular calls completely automatically from the background without any helper app, bundle this exact web app inside <strong>Capacitor</strong> with a custom Android <code>CallScreeningService</code> / <code>AnswerPhoneCalls</code> plugin.
-            </p>
-          </div>
-        </article>
-      </section>
-    </main>
-
-    <nav class="bottom-nav" aria-label="Main Navigation">
-      <button class="nav-btn active" data-tab="call" type="button">
-        <span class="nav-icon">📞</span>
-        <span>Call</span>
-      </button>
-      <button class="nav-btn" data-tab="contacts" type="button">
-        <span class="nav-icon">👥</span>
-        <span>Contacts</span>
-      </button>
-      <button class="nav-btn" data-tab="settings" type="button">
-        <span class="nav-icon">🔐</span>
-        <span>Code</span>
-      </button>
-      <button class="nav-btn" data-tab="history" type="button">
-        <span class="nav-icon">🕘</span>
-        <span>Log</span>
-      </button>
-      <button class="nav-btn" data-tab="bridge" type="button">
-        <span class="nav-icon">🔗</span>
-        <span>Bridge</span>
-      </button>
-    </nav>
-  </div>
-
-  <!-- Install Instructions Modal for iOS / Manual Browsers -->
-  <dialog id="installDialog" class="modal">
-    <div class="modal-body">
-      <h3>Install VoxCall on Mobile</h3>
-      <p><strong>Android (Chrome / Edge):</strong> Tap the browser menu (⋮) and choose <em>Install app</em> or <em>Add to Home screen</em>.</p>
-      <p><strong>iPhone / iPad (Safari):</strong> Tap the Share button (⎋) and choose <em>Add to Home Screen</em>.</p>
-      <p class="hint">Note: Mobile browsers require HTTPS (or localhost) for PWA installation and microphone access.</p>
-      <button id="closeInstallDialogBtn" class="btn-primary" type="button">Got it</button>
+  <dialog id="installDialog" aria-labelledby="installTitle">
+    <div class="stack">
+      <h2 id="installTitle">Install VoxCall</h2>
+      <p><strong>Android</strong><br>Open the browser menu and choose “Install app” or “Add to Home screen”.</p>
+      <p><strong>iPhone or iPad</strong><br>In Safari, tap Share and choose “Add to Home Screen”.</p>
+      <p class="note">Installation and microphone access require HTTPS or localhost.</p>
+      <button class="primary" data-close>Got it</button>
     </div>
   </dialog>
-
+  <dialog id="addDialog" aria-labelledby="addTitle">
+    <form id="addContactForm" class="stack">
+      <h2 id="addTitle">Add contact</h2>
+      <div><label for="contactNameInput">Name</label><input id="contactNameInput" type="text" required autofocus placeholder="Full name"></div>
+      <div><label for="contactPhoneInput">Phone number</label><input id="contactPhoneInput" type="tel" required placeholder="Enter phone number"></div>
+      <div class="pair"><button class="secondary" type="button" data-close>Cancel</button><button class="primary" type="submit">Save contact</button></div>
+    </form>
+  </dialog>
+  <dialog id="pickerDialog" aria-labelledby="pickTitle">
+    <div class="row"><h2 id="pickTitle">Choose a contact</h2><button class="icon-btn" aria-label="Close" data-close><svg><use href="#i-close"/></svg></button></div>
+    <input id="pickerSearch" type="search" aria-label="Search saved contacts" placeholder="Search by name or number" autofocus>
+    <ul id="pickerList" class="list"></ul>
+  </dialog>
+  <dialog id="padDialog" aria-labelledby="padTitle">
+    <form id="padForm">
+      <div class="row"><h2 id="padTitle">Dial pad</h2><button class="icon-btn" type="button" aria-label="Close" data-close><svg><use href="#i-close"/></svg></button></div>
+      <div class="field">
+        <input id="padNumber" aria-label="Phone number" type="tel" autocomplete="off" inputmode="none" placeholder="Enter phone number" required>
+        <button class="icon-btn" id="eraseDigit" type="button" aria-label="Delete digit"><svg><use href="#i-backspace"/></svg></button>
+      </div>
+      <div id="digits"></div>
+      <button class="primary" type="submit"><svg><use href="#i-incoming"/></svg>Simulate call</button>
+    </form>
+  </dialog>
+  <dialog id="confirmDialog" aria-labelledby="confirmTitle">
+    <form method="dialog" class="stack">
+      <h2 id="confirmTitle"></h2>
+      <p id="confirmDetail"></p>
+      <div class="pair"><button class="secondary" value="cancel" autofocus>Cancel</button><button class="danger" value="confirm">Delete</button></div>
+    </form>
+  </dialog>
+  <div id="toast" role="status"></div>
   <script src="./app.js"></script>
 </body>
 </html>

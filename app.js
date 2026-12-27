@@ -2,6 +2,7 @@
   'use strict';
 
   const STORAGE_KEYS = {
+    enabled: 'voxcall_enabled_v1',
     contacts: 'voxcall_contacts_v1',
     settings: 'voxcall_settings_v1',
     history: 'voxcall_history_v1',
@@ -22,10 +23,12 @@
     speechRate: 1.0,
     repeatInterval: 5,
     maxRepeats: 4,
-    pauseMicWhileSpeaking: true
+    pauseMicWhileSpeaking: true,
+    keepAwake: false
   };
 
   const state = {
+    enabled: loadJSON(STORAGE_KEYS.enabled, true),
     contacts: loadJSON(STORAGE_KEYS.contacts, DEFAULT_CONTACTS),
     settings: { ...DEFAULT_SETTINGS, ...loadJSON(STORAGE_KEYS.settings, {}) },
     history: loadJSON(STORAGE_KEYS.history, []),
@@ -34,77 +37,81 @@
     speechMuted: false,
     announceCount: 0,
     repeatTimer: null,
+    ringContext: null,
+    bridgeTimer: null,
     callTimer: null,
-    callSeconds: 0,
     micTestMode: false,
     isSpeaking: false,
     recognition: null,
-    recognitionRunning: false,
+    micError: '',
+    utterance: null,
     deferredPrompt: null,
-    wakeLock: null
+    wakeLock: null,
+    requestingWakeLock: false
   };
 
-  // DOM helpers
   const $ = (id) => document.getElementById(id);
-  const els = {
-    micStatusBadge: $('micStatusBadge'),
-    wakeLockBtn: $('wakeLockBtn'),
-    wakeLockLabel: $('wakeLockLabel'),
-    installBtn: $('installBtn'),
-    browserNotice: $('browserNotice'),
-    dismissNoticeBtn: $('dismissNoticeBtn'),
-    callStage: $('callStage'),
-    callerAvatar: $('callerAvatar'),
-    callStateLabel: $('callStateLabel'),
-    callerDisplayName: $('callerDisplayName'),
-    callerDisplayNumber: $('callerDisplayNumber'),
-    announcementPreview: $('announcementPreview'),
-    expectedCommandBadge: $('expectedCommandBadge'),
-    micListeningDot: $('micListeningDot'),
-    liveTranscript: $('liveTranscript'),
-    incomingActions: $('incomingActions'),
-    activeCallActions: $('activeCallActions'),
-    activeCallTimer: $('activeCallTimer'),
-    answerManualBtn: $('answerManualBtn'),
-    silenceSpeechBtn: $('silenceSpeechBtn'),
-    rejectManualBtn: $('rejectManualBtn'),
-    endCallBtn: $('endCallBtn'),
-    simNumberInput: $('simNumberInput'),
-    simCallBtn: $('simCallBtn'),
-    presetSavedBtn: $('presetSavedBtn'),
-    presetUnknownBtn: $('presetUnknownBtn'),
-    toggleMicTestBtn: $('toggleMicTestBtn'),
-    pickContactsBtn: $('pickContactsBtn'),
-    vcfFileInput: $('vcfFileInput'),
-    contactSyncStatus: $('contactSyncStatus'),
-    addContactForm: $('addContactForm'),
-    contactNameInput: $('contactNameInput'),
-    contactPhoneInput: $('contactPhoneInput'),
-    contactCount: $('contactCount'),
-    contactSearchInput: $('contactSearchInput'),
-    contactsList: $('contactsList'),
-    settingsForm: $('settingsForm'),
-    triggerPhraseInput: $('triggerPhraseInput'),
-    secretCodeInput: $('secretCodeInput'),
-    clearCodeBtn: $('clearCodeBtn'),
-    previewTrigger: $('previewTrigger'),
-    previewCode: $('previewCode'),
-    rejectPhraseInput: $('rejectPhraseInput'),
-    requireCodeForReject: $('requireCodeForReject'),
-    voiceSelect: $('voiceSelect'),
-    speechRateInput: $('speechRateInput'),
-    speechRateVal: $('speechRateVal'),
-    repeatIntervalInput: $('repeatIntervalInput'),
-    maxRepeatsInput: $('maxRepeatsInput'),
-    pauseMicWhileSpeaking: $('pauseMicWhileSpeaking'),
-    testSpeechBtn: $('testSpeechBtn'),
-    historyList: $('historyList'),
-    clearHistoryBtn: $('clearHistoryBtn'),
-    deepLinkExample: $('deepLinkExample'),
-    testDeepLinkBtn: $('testDeepLinkBtn'),
-    installDialog: $('installDialog'),
-    closeInstallDialogBtn: $('closeInstallDialogBtn')
-  };
+  let toastTimer;
+
+  function notify(message) {
+    clearTimeout(toastTimer);
+    $('toast').textContent = message;
+    toastTimer = setTimeout(() => { $('toast').textContent = ''; }, 3200);
+  }
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  }
+
+  function icon(name) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const use = document.createElementNS(svg.namespaceURI, 'use');
+    use.setAttribute('href', '#i-' + name);
+    svg.setAttribute('aria-hidden', 'true');
+    svg.append(use);
+    return svg;
+  }
+
+  function confirmDelete(title, detail, onConfirm) {
+    const dialog = $('confirmDialog');
+    $('confirmTitle').textContent = title;
+    $('confirmDetail').textContent = detail;
+    dialog.returnValue = 'cancel';
+    dialog.addEventListener('close', () => {
+      if (dialog.returnValue === 'confirm') onConfirm();
+    }, { once: true });
+    dialog.showModal();
+  }
+
+  // Interpolate two cubic paths for each ribbon, keeping the drawing scalable.
+  function drawWaves() {
+    const ribbons = [
+      [
+        [-8, 82, 75, 170, 114, 24, 185, 85, 255, 153, 287, 112, 320, 105, 416, 77, 395, 179, 486, 112, 553, 62, 589, 99, 648, 119],
+        [-8, 119, 73, 73, 117, 181, 186, 106, 243, 45, 267, 116, 320, 105, 392, 100, 429, 40, 486, 82, 551, 129, 585, 119, 648, 76],
+        .34
+      ],
+      [
+        [-8, 86, 69, 116, 105, 60, 170, 112, 248, 174, 253, 94, 320, 105, 397, 124, 415, 151, 503, 82, 557, 40, 605, 120, 648, 107],
+        [-8, 112, 51, 124, 103, 136, 177, 70, 232, 20, 268, 102, 320, 105, 400, 107, 441, 68, 505, 120, 573, 175, 594, 92, 648, 99],
+        .21
+      ]
+    ];
+    for (const [from, to, opacity] of ribbons) {
+      for (let i = 0; i <= 30; i++) {
+        const t = i / 30;
+        const points = from.map((a, j) => (a + t * (to[j] - a)).toFixed(1));
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', `M${points.slice(0, 2)} C${points.slice(2)}`);
+        path.setAttribute('opacity', opacity * (.6 + Math.pow(t, 4)));
+        path.setAttribute('stroke-width', '.8');
+        $('ribbons').append(path);
+      }
+    }
+  }
 
   function loadJSON(key, fallback) {
     try {
@@ -212,7 +219,7 @@
       const tok = tokens[i];
       if (/^\d+$/.test(tok)) {
         mapped.push(...tok.split(''));
-      } else if (NUMBER_WORDS[tok]) {
+      } else if (Object.hasOwn(NUMBER_WORDS, tok)) {
         const val = NUMBER_WORDS[tok];
         if (val.endsWith('0') && val.length === 2 && i + 1 < tokens.length && NUMBER_WORDS[tokens[i + 1]] && NUMBER_WORDS[tokens[i + 1]].length === 1) {
           mapped.push(val[0], NUMBER_WORDS[tokens[i + 1]]);
@@ -249,10 +256,10 @@
     const hasCode = Boolean((state.settings.secretCode || '').trim());
 
     if (expectedAnswer && normalizedTranscript.includes(expectedAnswer)) {
-      return { action: 'answer', matched: getExpectedAnswerPhrase() };
+      return { action: 'answer' };
     }
     if (expectedReject && normalizedTranscript.includes(expectedReject)) {
-      return { action: 'reject', matched: getExpectedRejectPhrase() };
+      return { action: 'reject' };
     }
     if (
       normalizedTranscript.includes('quiet') ||
@@ -267,60 +274,65 @@
     return { action: null };
   }
 
+  // Only the recognizer needs the actual code. Keep it out of labels and the log.
+  function displayPhrase(phrase, withCode) {
+    const label = phrase.charAt(0).toUpperCase() + phrase.slice(1);
+    return '“' + label + '”' + (withCode ? ' + code' : '');
+  }
+
+  function updateCommands() {
+    const { triggerPhrase, rejectPhrase, secretCode, requireCodeForReject } = state.settings;
+    $('expectedCommandBadge').textContent = displayPhrase(triggerPhrase, secretCode);
+    $('rejectCommand').textContent = displayPhrase(rejectPhrase, secretCode && requireCodeForReject);
+  }
+
   // Speech Synthesis
   function populateVoices() {
     if (!('speechSynthesis' in window)) return;
     const voices = window.speechSynthesis.getVoices();
-    const current = state.settings.voiceURI;
-    els.voiceSelect.innerHTML = '<option value="">System Default Voice</option>';
+    const current = $('voiceSelect').options.length > 1 ? $('voiceSelect').value : state.settings.voiceURI;
+    $('voiceSelect').innerHTML = '<option value="">System default</option>';
     for (const v of voices) {
       const opt = document.createElement('option');
       opt.value = v.voiceURI;
       opt.textContent = `${v.name} (${v.lang})`;
       if (v.voiceURI === current) opt.selected = true;
-      els.voiceSelect.appendChild(opt);
+      $('voiceSelect').appendChild(opt);
     }
   }
 
   function stopSpeaking() {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+    if (state.ringContext) {
+      state.ringContext.close().catch(() => {});
+      state.ringContext = null;
     }
+    state.utterance = null;
     state.isSpeaking = false;
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   }
 
-  function speakText(text, onDone) {
+  function speakText(text, onDone, settings = state.settings) {
     if (!('speechSynthesis' in window)) {
-      if (onDone) onDone();
+      onDone?.();
       return;
     }
-
     stopSpeaking();
-
-    if (state.settings.pauseMicWhileSpeaking && state.recognitionRunning) {
-      stopRecognition();
-    }
-
+    if (settings.pauseMicWhileSpeaking) stopRecognition();
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.rate = Number(state.settings.speechRate) || 1.0;
-    utterance.pitch = 1.0;
+    utterance.rate = Number(settings.speechRate) || 1;
+    const voice = window.speechSynthesis.getVoices().find(v => v.voiceURI === settings.voiceURI);
+    if (voice) utterance.voice = voice;
 
-    if (state.settings.voiceURI) {
-      const match = window.speechSynthesis
-        .getVoices()
-        .find((v) => v.voiceURI === state.settings.voiceURI);
-      if (match) utterance.voice = match;
-    }
-
+    state.utterance = utterance;
     state.isSpeaking = true;
     const finish = () => {
+      if (state.utterance !== utterance) return;
+      state.utterance = null;
       state.isSpeaking = false;
-      if (onDone) onDone();
+      onDone?.();
     };
-
     utterance.onend = finish;
     utterance.onerror = finish;
-
     window.speechSynthesis.speak(utterance);
   }
 
@@ -329,6 +341,7 @@
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
+      state.ringContext = ctx;
       const now = ctx.currentTime;
       [0, 0.22].forEach((offset) => {
         const osc = ctx.createOscillator();
@@ -342,7 +355,11 @@
         osc.start(now + offset);
         osc.stop(now + offset + 0.18);
       });
-      setTimeout(() => ctx.close().catch(() => {}), 700);
+      setTimeout(() => {
+        if (state.ringContext !== ctx) return;
+        state.ringContext = null;
+        ctx.close().catch(() => {});
+      }, 700);
     } catch {
       // Autoplay or audio context unavailable
     }
@@ -353,128 +370,124 @@
     return window.SpeechRecognition || window.webkitSpeechRecognition || null;
   }
 
-  function updateMicStatus(label, statusClass, dotLive) {
-    els.micStatusBadge.textContent = label;
-    els.micStatusBadge.className = `status-pill ${statusClass}`;
-    els.micListeningDot.textContent = dotLive ? 'Mic listening' : 'Mic off';
-    els.micListeningDot.className = dotLive ? 'mic-dot live' : 'mic-dot';
+  function updateMicStatus(label = 'Mic off', status = '') {
+    $('micStatusBadge').textContent = label;
+    $('micStatusBadge').parentElement.className = ('mic-status ' + status).trim();
+    $('micIcon').setAttribute('href', status === 'live' ? '#i-mic' : '#i-mic-off');
+  }
+
+  function micUnavailable(reason) {
+    stopRecognition();
+    state.micError = reason;
+    if (state.micTestMode) {
+      state.micTestMode = false;
+      renderCallStage();
+    }
+    updateMicStatus('Mic unavailable', 'error');
+    $('liveTranscript').textContent = reason;
+  }
+
+  function shouldListen() {
+    return state.enabled && !state.micError && (state.micTestMode || state.callStatus === 'ringing')
+      && !(state.settings.pauseMicWhileSpeaking && state.isSpeaking);
   }
 
   function startRecognition() {
+    if (!shouldListen() || state.recognition) return;
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
-      updateMicStatus('Mic API N/A', 'status-error', false);
-      els.liveTranscript.textContent =
-        'Speech Recognition is not supported in this browser. Try Chrome on Android/Desktop, or use manual buttons.';
+      micUnavailable('Voice recognition needs a supported browser. Try Chrome or use the call buttons.');
       return;
     }
-
-    if (state.recognitionRunning) return;
-
     const rec = new Ctor();
+    state.recognition = rec;
     rec.lang = 'en-US';
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 3;
-
-    rec.onstart = () => {
-      state.recognitionRunning = true;
-      updateMicStatus('Listening', 'status-listening', true);
-    };
-
+    updateMicStatus('Starting mic');
+    rec.onstart = () => updateMicStatus('Listening', 'live');
     rec.onresult = (event) => {
-      let combined = '';
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+      for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i];
-        // Check all alternatives for better code recognition
-        for (let a = 0; a < result.length; a += 1) {
-          const transcript = result[a].transcript;
-          if (a === 0) combined += `${transcript} `;
-          const outcome = evaluateTranscript(transcript);
-          if (outcome.action === 'answer') {
-            els.liveTranscript.textContent = `Heard: "${transcript.trim()}" — Answering call!`;
-            if (state.callStatus === 'ringing') {
-              answerCurrentCall(`Voice ("${outcome.matched}")`);
-              return;
-            }
-          } else if (outcome.action === 'reject') {
-            els.liveTranscript.textContent = `Heard: "${transcript.trim()}" — Declining call.`;
-            if (state.callStatus === 'ringing') {
-              rejectCurrentCall(`Voice ("${outcome.matched}")`);
-              return;
-            }
-          } else if (outcome.action === 'silence') {
-            state.speechMuted = true;
-            stopSpeaking();
-            els.liveTranscript.textContent = 'Voice announcer muted. Listening for answer command...';
-            return;
-          } else if (outcome.action === 'missing_code' && state.callStatus === 'ringing') {
-            els.liveTranscript.textContent = `Heard "${transcript.trim()}" — waiting for your secret code ("${state.settings.secretCode}")...`;
-            return;
+        for (let a = 0; a < result.length; a++) {
+          const { action } = evaluateTranscript(result[a].transcript);
+          if (!action) continue;
+          if (action === 'missing_code') {
+            $('liveTranscript').textContent = 'Include your code after the answer phrase.';
+            continue;
           }
+          if (state.micTestMode) {
+            const labels = { answer: 'Answer', reject: 'Decline', silence: 'Mute' };
+            $('liveTranscript').textContent = labels[action] + ' command recognized.';
+          } else if (action === 'answer') {
+            answerCurrentCall('Voice');
+          } else if (action === 'reject') {
+            rejectCurrentCall('Voice');
+          } else if (action === 'silence') {
+            muteAnnouncement();
+          }
+          return;
+        }
+        if (!state.settings.secretCode) {
+          $('liveTranscript').textContent = 'Heard “' + result[0].transcript.trim() + '”';
         }
       }
-      if (combined.trim()) {
-        els.liveTranscript.textContent = `Heard: "${combined.trim()}"`;
-      }
     };
-
-    rec.onerror = (event) => {
-      state.recognitionRunning = false;
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        updateMicStatus('Mic Blocked', 'status-error', false);
-        els.liveTranscript.textContent =
-          'Microphone permission denied. Allow mic access in browser site settings.';
-        state.micTestMode = false;
-        els.toggleMicTestBtn.textContent = 'Test Mic Listener';
-      }
+    rec.onerror = ({ error }) => {
+      if (error === 'no-speech' || error === 'aborted') return;
+      const blocked = error === 'not-allowed' || error === 'service-not-allowed';
+      micUnavailable(blocked
+        ? 'Allow microphone access in your browser to use voice commands.'
+        : 'Couldn’t start voice recognition. Check your microphone and connection.');
     };
-
     rec.onend = () => {
-      state.recognitionRunning = false;
-      const shouldKeepListening =
-        (state.callStatus === 'ringing' && !(state.settings.pauseMicWhileSpeaking && state.isSpeaking)) ||
-        state.micTestMode;
-
-      if (shouldKeepListening) {
-        setTimeout(() => startRecognition(), 250);
-      } else {
-        updateMicStatus(
-          state.callStatus === 'ringing' ? 'Announcing' : 'Voice Ready',
-          state.callStatus === 'ringing' ? 'status-ringing' : 'status-idle',
-          false
-        );
-      }
+      state.recognition = null;
+      updateMicStatus();
+      if (shouldListen()) setTimeout(startRecognition, 250);
     };
-
-    state.recognition = rec;
     try {
       rec.start();
     } catch {
-      state.recognitionRunning = false;
+      micUnavailable('Couldn’t start the microphone. Try again or use the call buttons.');
     }
   }
 
   function stopRecognition() {
-    if (state.recognition) {
-      try {
-        state.recognition.onend = null;
-        state.recognition.stop();
-      } catch {
-        // ignore
-      }
-      state.recognition = null;
+    const rec = state.recognition;
+    state.recognition = null;
+    if (rec) {
+      rec.onstart = rec.onresult = rec.onend = rec.onerror = null;
+      try { rec.abort(); } catch { /* Already stopped. */ }
     }
-    state.recognitionRunning = false;
-    updateMicStatus(
-      state.callStatus === 'ringing' ? 'Announcing' : 'Voice Ready',
-      state.callStatus === 'ringing' ? 'status-ringing' : 'status-idle',
-      false
-    );
+    if (!state.micError) updateMicStatus();
+  }
+
+  function toggleMicTest() {
+    if (!state.enabled) return;
+    state.micError = '';
+    stopSpeaking();
+    stopRecognition();
+    state.micTestMode = !state.micTestMode;
+    renderCallStage();
+    if (state.micTestMode) startRecognition();
   }
 
   // Call Flow
+  function setAssistantEnabled(enabled) {
+    if (enabled === state.enabled) return;
+    state.enabled = enabled;
+    state.micError = '';
+    state.micTestMode = false;
+    clearTimeout(state.repeatTimer);
+    stopSpeaking();
+    stopRecognition();
+    renderCallStage();
+    if (enabled && state.callStatus === 'ringing') beginAnnouncements();
+  }
+
   function clearCallTimers() {
+    clearTimeout(state.bridgeTimer);
     if (state.repeatTimer) {
       clearTimeout(state.repeatTimer);
       state.repeatTimer = null;
@@ -485,149 +498,163 @@
     }
   }
 
-  function startIncomingCall(rawNumber) {
-    const cleanedNumber = String(rawNumber || '').trim();
-    if (!cleanedNumber) {
-      els.simNumberInput.focus();
+  function startIncomingCall(number, fromBridge = false) {
+    if (state.currentCall) {
+      switchTab('call');
+      notify('Finish the current call before starting another.');
       return;
     }
-
+    state.micError = '';
+    state.micTestMode = false;
     clearCallTimers();
     stopSpeaking();
-    state.micTestMode = false;
-    els.toggleMicTestBtn.textContent = 'Test Mic Listener';
-
-    const contact = findContactByNumber(cleanedNumber);
-    const lastTwo = getLastTwoDigits(cleanedNumber);
-    const callInfo = {
-      number: cleanedNumber,
-      name: contact ? contact.name : null,
+    stopRecognition();
+    const contact = findContactByNumber(number);
+    state.currentCall = {
+      number,
+      fromBridge,
+      name: contact?.name,
       isKnown: Boolean(contact),
-      lastTwo,
-      startedAt: new Date().toISOString()
+      lastTwo: getLastTwoDigits(number)
     };
-
-    state.currentCall = callInfo;
     state.callStatus = 'ringing';
+    $('simNumberInput').setCustomValidity('');
+    $('simNumberInput').value = number;
+    switchTab('call');
+    renderCallStage();
+    $('answerManualBtn').focus({ preventScroll: true });
+    if (fromBridge) {
+      // URL launches have no native hang-up event. Bound unattended listening.
+      state.bridgeTimer = setTimeout(() => {
+        if (state.callStatus !== 'ringing') return;
+        addHistoryEntry(state.currentCall, 'Missed', 'Timeout');
+        endActiveCall('Missed call');
+      }, 60000);
+    }
+    if (state.enabled) beginAnnouncements();
+  }
+
+  function beginAnnouncements() {
     state.speechMuted = false;
     state.announceCount = 0;
-
-    renderCallStage();
-    switchTab('call');
-
-    const announcement = buildAnnouncementText(callInfo);
-    els.announcementPreview.textContent = `Announcing: "${announcement}"`;
-    els.liveTranscript.textContent = `Listening for "${getExpectedAnswerPhrase()}"...`;
-
+    const announcement = buildAnnouncementText(state.currentCall);
+    $('announcementPreview').textContent = '“' + announcement + '”';
+    if (!state.settings.pauseMicWhileSpeaking) startRecognition();
     runAnnouncementCycle(announcement);
   }
 
   function runAnnouncementCycle(announcement) {
-    if (state.callStatus !== 'ringing') return;
-
+    if (!state.enabled || state.callStatus !== 'ringing' || state.speechMuted) return;
     const maxRepeats = Math.max(1, Number(state.settings.maxRepeats) || 4);
     const intervalMs = Math.max(2, Number(state.settings.repeatInterval) || 5) * 1000;
-
-    if (state.speechMuted || state.announceCount >= maxRepeats) {
-      startRecognition();
-      return;
-    }
-
-    state.announceCount += 1;
-    playRingTone();
-    updateMicStatus('Announcing', 'status-ringing', state.recognitionRunning);
-
+    state.announceCount++;
     speakText(announcement, () => {
       if (state.callStatus !== 'ringing') return;
       startRecognition();
       if (!state.speechMuted && state.announceCount < maxRepeats) {
-        state.repeatTimer = setTimeout(() => {
-          runAnnouncementCycle(announcement);
-        }, intervalMs);
+        state.repeatTimer = setTimeout(() => runAnnouncementCycle(announcement), intervalMs);
       }
     });
+    // A real phone already rings. Use the extra chime only for simulations.
+    if (!state.currentCall.fromBridge) playRingTone();
   }
 
-  function answerCurrentCall(methodLabel) {
-    if (!state.currentCall || state.callStatus !== 'ringing') return;
+  function muteAnnouncement() {
+    state.speechMuted = true;
+    clearTimeout(state.repeatTimer);
+    stopSpeaking();
+    $('announcementPreview').textContent = 'Announcements muted';
+    $('silenceSpeechBtn').disabled = true;
+    startRecognition();
+  }
+
+  function answerCurrentCall(method) {
+    if (state.callStatus !== 'ringing') return;
+    state.micError = '';
     clearCallTimers();
     stopSpeaking();
     stopRecognition();
-
     state.callStatus = 'active';
-    state.callSeconds = 0;
-    addHistoryEntry(state.currentCall, 'Answered', methodLabel);
+    addHistoryEntry(state.currentCall, 'Answered', method);
     renderCallStage();
-
-    speakText(
-      state.currentCall.isKnown
-        ? `Call connected with ${state.currentCall.name}.`
-        : 'Call connected.'
-    );
-
+    $('endCallBtn').focus({ preventScroll: true });
+    if (state.enabled && !state.speechMuted && !state.currentCall.fromBridge) {
+      speakText(state.currentCall.isKnown ? 'Call connected with ' + state.currentCall.name + '.' : 'Call connected.');
+    }
+    const start = Date.now();
     state.callTimer = setInterval(() => {
-      state.callSeconds += 1;
-      const mins = String(Math.floor(state.callSeconds / 60)).padStart(2, '0');
-      const secs = String(state.callSeconds % 60).padStart(2, '0');
-      els.activeCallTimer.textContent = `${mins}:${secs}`;
+      const elapsed = Math.floor((Date.now() - start) / 1000);
+      const mins = String(Math.floor(elapsed / 60)).padStart(2, '0');
+      const secs = String(elapsed % 60).padStart(2, '0');
+      $('activeCallTimer').textContent = mins + ':' + secs;
     }, 1000);
   }
 
-  function rejectCurrentCall(methodLabel) {
-    if (!state.currentCall || state.callStatus !== 'ringing') return;
-    clearCallTimers();
-    stopSpeaking();
-    stopRecognition();
-
-    addHistoryEntry(state.currentCall, 'Declined', methodLabel);
-    state.callStatus = 'idle';
-    state.currentCall = null;
-    renderCallStage();
-    els.liveTranscript.textContent = `Call declined (${methodLabel}).`;
+  function rejectCurrentCall(method) {
+    if (state.callStatus !== 'ringing') return;
+    addHistoryEntry(state.currentCall, 'Declined', method);
+    endActiveCall('Call declined');
   }
 
-  function endActiveCall() {
+  function endActiveCall(message = 'Call ended') {
+    state.micError = '';
     clearCallTimers();
     stopSpeaking();
     stopRecognition();
     state.callStatus = 'idle';
     state.currentCall = null;
     renderCallStage();
-    els.liveTranscript.textContent = 'Call ended. Ready for next call.';
+    notify(message);
+    $(state.enabled ? 'toggleMicTestBtn' : 'assistantToggle').focus({ preventScroll: true });
   }
 
   function renderCallStage() {
-    els.expectedCommandBadge.textContent = `"${getExpectedAnswerPhrase()}"`;
-
-    if (state.callStatus === 'idle' || !state.currentCall) {
-      els.callStage.className = 'card call-stage state-idle';
-      els.callerAvatar.textContent = '?';
-      els.callStateLabel.textContent = 'No Active Call';
-      els.callerDisplayName.textContent = 'Waiting for call...';
-      els.callerDisplayNumber.textContent = 'Enter or pick a caller below to test';
-      els.announcementPreview.textContent = '';
-      els.incomingActions.classList.add('hidden');
-      els.activeCallActions.classList.add('hidden');
-      return;
-    }
-
-    const { isKnown, name, number, lastTwo } = state.currentCall;
-    els.callerAvatar.textContent = isKnown ? name.charAt(0).toUpperCase() : lastTwo;
-    els.callerDisplayName.textContent = isKnown ? name : `Unknown User (••${lastTwo})`;
-    els.callerDisplayNumber.textContent = number;
-
-    if (state.callStatus === 'ringing') {
-      els.callStage.className = 'card call-stage state-ringing';
-      els.callStateLabel.textContent = 'Incoming Call';
-      els.incomingActions.classList.remove('hidden');
-      els.activeCallActions.classList.add('hidden');
-    } else if (state.callStatus === 'active') {
-      els.callStage.className = 'card call-stage state-active';
-      els.callStateLabel.textContent = 'Call Lifted / Active';
-      els.announcementPreview.textContent = '';
-      els.incomingActions.classList.add('hidden');
-      els.activeCallActions.classList.remove('hidden');
-      els.activeCallTimer.textContent = '00:00';
+    const call = state.currentCall;
+    updateReturnButton();
+    syncWakeLock();
+    $('browserNotice').hidden = Boolean(call?.fromBridge) || loadJSON(STORAGE_KEYS.noticeDismissed, false);
+    $('bridgeNotice').hidden = !call?.fromBridge;
+    $('assistantToggle').setAttribute('aria-checked', String(state.enabled));
+    $('assistantLabel').textContent = state.enabled ? 'Assistant on' : 'Assistant off';
+    const classes = $('tab-call').classList;
+    classes.toggle('manual', !state.enabled);
+    classes.toggle('in-call', Boolean(call));
+    classes.toggle('connected', state.callStatus === 'active');
+    const mode = state.micTestMode ? 'testing' : state.callStatus;
+    const labels = {
+      idle: state.enabled ? 'Standby' : 'Manual mode',
+      testing: 'Mic test',
+      ringing: 'Incoming call',
+      active: call?.fromBridge ? 'Answered in app' : 'Connected'
+    };
+    $('callStage').className = 'call-stage state-' + mode;
+    $('callStateLabel').textContent = labels[mode];
+    $('incomingActions').hidden = mode !== 'ringing';
+    $('activeCallActions').hidden = mode !== 'active';
+    if (mode !== 'active' || !state.callTimer) $('activeCallTimer').textContent = '00:00';
+    $('silenceSpeechBtn').disabled = false;
+    $('silenceSpeechBtn').hidden = !state.enabled;
+    $('announcementPreview').textContent = '';
+    $('liveTranscript').textContent = '';
+    $('toggleMicTestBtn').hidden = Boolean(call) || !state.enabled;
+    $('toggleMicTestBtn').setAttribute('aria-pressed', String(state.micTestMode));
+    $('toggleMicTestBtn').querySelector('span').textContent = state.micTestMode ? 'Stop test' : 'Test microphone';
+    $('testSpeechBtn').disabled = Boolean(call) || !state.enabled;
+    $('testDeepLinkBtn').disabled = Boolean(call);
+    $('callerAvatar').textContent = '';
+    if (call) {
+      $('callerAvatar').textContent = call.isKnown ? initials(call.name) : call.lastTwo;
+      $('callerDisplayName').textContent = call.name || 'Unknown caller';
+      $('callerDisplayNumber').textContent = call.number;
+    } else if (!state.enabled) {
+      $('callerDisplayName').textContent = 'Voice assistant is off';
+      $('callerDisplayNumber').textContent = 'You can still simulate calls and answer manually.';
+    } else if (state.micTestMode) {
+      $('callerDisplayName').textContent = 'Test your microphone';
+      $('callerDisplayNumber').textContent = 'Try saying ' + $('expectedCommandBadge').textContent + '.';
+    } else {
+      $('callerDisplayName').textContent = 'Waiting for a call';
+      $('callerDisplayNumber').textContent = state.micError ? '' : 'Simulate an incoming call to get started.';
     }
   }
 
@@ -635,7 +662,7 @@
   function addOrUpdateContact(name, phone) {
     const cleanName = String(name || '').trim();
     const cleanPhone = String(phone || '').trim();
-    if (!cleanName || !cleanPhone) return false;
+    if (!cleanName || !normalizeDigits(cleanPhone)) return false;
 
     const existing = findContactByNumber(cleanPhone);
     if (existing) {
@@ -648,77 +675,91 @@
         phone: cleanPhone
       });
     }
-    saveJSON(STORAGE_KEYS.contacts, state.contacts);
-    renderContacts();
     return true;
   }
 
-  function renderContacts() {
-    const query = (els.contactSearchInput.value || '').trim().toLowerCase();
-    const filtered = state.contacts.filter(
-      (c) =>
-        c.name.toLowerCase().includes(query) ||
-        c.phone.toLowerCase().includes(query) ||
-        normalizeDigits(c.phone).includes(normalizeDigits(query))
+  function saveContacts() {
+    saveJSON(STORAGE_KEYS.contacts, state.contacts);
+    renderContacts();
+  }
+
+  function initials(name) {
+    return name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase();
+  }
+
+  function contactInfo(title, subtitle) {
+    const info = element('span', 'list-main');
+    info.append(element('span', 'list-title', title), element('span', 'list-sub', subtitle));
+    return info;
+  }
+
+  function testButton(number, name) {
+    const button = element('button', 'secondary');
+    button.setAttribute('aria-label', 'Simulate a call from ' + name);
+    button.append(icon('incoming'), element('span', '', 'Test call'));
+    button.onclick = () => startIncomingCall(number);
+    return button;
+  }
+
+  function renderContacts(picking = false) {
+    const query = $(picking ? 'pickerSearch' : 'contactSearchInput').value.trim().toLowerCase();
+    const digits = /^[+()\d.\s-]+$/.test(query) && normalizeDigits(query);
+    const filtered = state.contacts.filter(c =>
+      c.name.toLowerCase().includes(query) || (digits && normalizeDigits(c.phone).includes(digits))
     );
-
-    els.contactCount.textContent = String(state.contacts.length);
-    els.contactsList.innerHTML = '';
-
+    $('contactCount').textContent = String(state.contacts.length);
+    const list = $(picking ? 'pickerList' : 'contactsList');
+    list.replaceChildren();
     if (!filtered.length) {
-      const li = document.createElement('li');
-      li.className = 'empty-state';
-      li.textContent = query ? 'No contacts match your search.' : 'No contacts saved yet.';
-      els.contactsList.appendChild(li);
+      list.append(element('li', 'empty-state', query ? 'No matching contacts.' : 'No saved contacts yet.'));
       return;
     }
 
+    const fragment = document.createDocumentFragment();
     for (const contact of filtered) {
-      const li = document.createElement('li');
-      li.className = 'list-item';
-
-      const main = document.createElement('div');
-      main.className = 'list-main';
-      const title = document.createElement('div');
-      title.className = 'list-title';
-      title.textContent = contact.name;
-      const sub = document.createElement('div');
-      sub.className = 'list-sub';
-      sub.textContent = contact.phone;
-      main.append(title, sub);
-
-      const actions = document.createElement('div');
-      actions.className = 'list-actions';
-
-      const callBtn = document.createElement('button');
-      callBtn.type = 'button';
-      callBtn.className = 'btn-primary btn-sm';
-      callBtn.textContent = 'Test Call';
-      callBtn.addEventListener('click', () => {
-        els.simNumberInput.value = contact.phone;
-        startIncomingCall(contact.phone);
-      });
-
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'btn-secondary btn-sm';
-      delBtn.textContent = 'Delete';
-      delBtn.addEventListener('click', () => {
-        state.contacts = state.contacts.filter((c) => c.id !== contact.id);
-        saveJSON(STORAGE_KEYS.contacts, state.contacts);
-        renderContacts();
-      });
-
-      actions.append(callBtn, delBtn);
-      li.append(main, actions);
-      els.contactsList.appendChild(li);
+      const li = element('li');
+      const avatar = element('span', 'disc mint', initials(contact.name));
+      avatar.setAttribute('aria-hidden', 'true');
+      const info = contactInfo(contact.name, contact.phone);
+      if (picking) {
+        const button = element('button', 'pick');
+        button.append(avatar, info, icon('incoming'));
+        button.onclick = () => {
+          $('pickerDialog').close();
+          startIncomingCall(contact.phone);
+        };
+        li.append(button);
+      } else {
+        const remove = element('button', 'icon-btn');
+        remove.append(icon('trash'));
+        remove.setAttribute('aria-label', 'Delete ' + contact.name);
+        remove.onclick = () => confirmDelete('Delete contact?', 'Remove ' + contact.name + ' from VoxCall?', () => {
+          state.contacts = state.contacts.filter(c => c.id !== contact.id);
+          saveContacts();
+          notify('Contact deleted');
+        });
+        li.append(avatar, info, testButton(contact.phone, contact.name), remove);
+      }
+      fragment.append(li);
     }
+    list.append(fragment);
+  }
+
+  function pickSavedContact() {
+    if (!state.contacts.length) {
+      switchTab('contacts');
+      $('addDialog').showModal();
+      return;
+    }
+    $('pickerSearch').value = '';
+    renderContacts(true);
+    $('pickerDialog').showModal();
   }
 
   async function handlePickPhoneContacts() {
     if (!('contacts' in navigator) || !('select' in navigator.contacts)) {
-      els.contactSyncStatus.textContent =
-        'Contact Picker API is only available on supported mobile browsers (like Android Chrome). Export your contacts as a .vcf file and use "Import .VCF File" instead.';
+      $('contactSyncStatus').textContent =
+        'This browser can’t open phone contacts. Import a .vcf file or add a contact manually.';
       return;
     }
 
@@ -732,9 +773,10 @@
           if (addOrUpdateContact(name || tel, tel)) imported += 1;
         }
       }
-      els.contactSyncStatus.textContent = `Imported ${imported} phone number(s) from your mobile contacts.`;
+      if (imported) saveContacts();
+      $('contactSyncStatus').textContent = `Imported ${imported} ${imported === 1 ? 'number' : 'numbers'} from your phone.`;
     } catch (err) {
-      els.contactSyncStatus.textContent = `Could not pick contacts: ${err.message}`;
+      if (err.name !== 'AbortError') $('contactSyncStatus').textContent = 'Couldn’t open phone contacts. Try importing a .vcf file.';
     }
   }
 
@@ -773,111 +815,152 @@
   // Call History
   function addHistoryEntry(callInfo, outcome, method) {
     state.history.unshift({
-      id: `h_${Date.now()}`,
-      caller: callInfo.isKnown ? callInfo.name : `Unknown User (••${callInfo.lastTwo})`,
+      id: 'h_' + Date.now(),
+      caller: callInfo.name || 'Unknown caller',
       number: callInfo.number,
       outcome,
       method,
-      timestamp: new Date().toLocaleString()
+      timestamp: new Date().toISOString()
     });
     state.history = state.history.slice(0, 50);
     saveJSON(STORAGE_KEYS.history, state.history);
-    renderHistory();
+    if ($('tab-history').classList.contains('active')) renderHistory();
   }
 
   function renderHistory() {
-    els.historyList.innerHTML = '';
+    const list = $('historyList');
+    list.replaceChildren();
+    $('clearHistoryBtn').disabled = !state.history.length;
     if (!state.history.length) {
-      const li = document.createElement('li');
-      li.className = 'empty-state';
-      li.textContent = 'No calls handled yet.';
-      els.historyList.appendChild(li);
-      return;
+      const empty = element('li', 'empty-state');
+      empty.append(icon('history'), element('strong', '', 'No calls yet'),
+        element('span', '', 'Answered and declined calls will appear here.'));
+      list.append(empty);
     }
-
     for (const item of state.history) {
-      const li = document.createElement('li');
-      li.className = 'list-item';
-      const main = document.createElement('div');
-      main.className = 'list-main';
-      const title = document.createElement('div');
-      title.className = 'list-title';
-      title.textContent = `${item.caller} — ${item.outcome}`;
-      const sub = document.createElement('div');
-      sub.className = 'list-sub';
-      sub.textContent = `${item.number} • ${item.method} • ${item.timestamp}`;
-      main.append(title, sub);
-      li.appendChild(main);
-      els.historyList.appendChild(li);
+      const li = element('li');
+      const answered = item.outcome === 'Answered';
+      const badge = element('span', answered ? 'disc mint' : 'disc coral');
+      badge.append(icon(answered ? 'phone' : 'end'));
+      const method = item.method === 'Timeout' ? '' : item.method?.startsWith('Voice') ? 'Voice' : 'Manual';
+      // Older entries already store a local date string. Keep that format intact.
+      const time = element('time', '', item.timestamp);
+      if (/^\d{4}-\d\d-\d\dT/.test(item.timestamp)) {
+        const date = new Date(item.timestamp);
+        time.dateTime = item.timestamp;
+        time.title = date.toLocaleString();
+        const today = new Date().toDateString() === date.toDateString();
+        time.textContent = date.toLocaleString(undefined, {
+          ...(!today && { month: 'short', day: 'numeric' }), hour: 'numeric', minute: '2-digit'
+        });
+      }
+      li.append(badge, contactInfo(item.caller, [item.number, item.outcome, method].filter(Boolean).join(' · ')),
+        time, testButton(item.number, item.caller));
+      list.append(li);
     }
   }
 
   // Settings UI
   function syncSettingsUI() {
-    els.triggerPhraseInput.value = state.settings.triggerPhrase;
-    els.secretCodeInput.value = state.settings.secretCode;
-    els.rejectPhraseInput.value = state.settings.rejectPhrase;
-    els.requireCodeForReject.checked = Boolean(state.settings.requireCodeForReject);
-    els.speechRateInput.value = String(state.settings.speechRate);
-    els.speechRateVal.textContent = Number(state.settings.speechRate).toFixed(2);
-    els.repeatIntervalInput.value = String(state.settings.repeatInterval);
-    els.maxRepeatsInput.value = String(state.settings.maxRepeats);
-    els.pauseMicWhileSpeaking.checked = Boolean(state.settings.pauseMicWhileSpeaking);
+    $('triggerPhraseInput').value = state.settings.triggerPhrase;
+    $('secretCodeInput').value = state.settings.secretCode;
+    $('rejectPhraseInput').value = state.settings.rejectPhrase;
+    $('requireCodeForReject').checked = Boolean(state.settings.requireCodeForReject);
+    $('speechRateInput').value = String(state.settings.speechRate);
+    $('speechRateVal').textContent = Number(state.settings.speechRate).toFixed(2) + '×';
+    $('repeatIntervalInput').value = String(state.settings.repeatInterval);
+    $('maxRepeatsInput').value = String(state.settings.maxRepeats);
+    $('pauseMicWhileSpeaking').checked = Boolean(state.settings.pauseMicWhileSpeaking);
+    $('keepAwake').checked = Boolean(state.settings.keepAwake);
     updateCodePreview();
-    els.expectedCommandBadge.textContent = `"${getExpectedAnswerPhrase()}"`;
+    updateCommands();
   }
 
   function updateCodePreview() {
-    els.previewTrigger.textContent = els.triggerPhraseInput.value.trim() || 'answer it';
-    els.previewCode.textContent = els.secretCodeInput.value.trim() || '(no code)';
+    const phrase = $('triggerPhraseInput').value.trim() || 'answer it';
+    const coded = Boolean($('secretCodeInput').value.trim());
+    $('codePreview').textContent = coded
+      ? 'Say “' + phrase + '” followed by your code.'
+      : 'Leave blank to answer with the phrase alone.';
+    $('clearCodeBtn').disabled = !coded;
+    $('requireCodeForReject').disabled = !coded;
   }
 
   function saveSettingsFromForm() {
     state.settings = {
-      triggerPhrase: els.triggerPhraseInput.value.trim() || 'answer it',
-      secretCode: els.secretCodeInput.value.trim(),
-      rejectPhrase: els.rejectPhraseInput.value.trim() || 'reject it',
-      requireCodeForReject: els.requireCodeForReject.checked,
-      voiceURI: els.voiceSelect.value,
-      speechRate: Number(els.speechRateInput.value) || 1.0,
-      repeatInterval: Math.max(2, Number(els.repeatIntervalInput.value) || 5),
-      maxRepeats: Math.max(1, Number(els.maxRepeatsInput.value) || 4),
-      pauseMicWhileSpeaking: els.pauseMicWhileSpeaking.checked
+      triggerPhrase: $('triggerPhraseInput').value.trim() || 'answer it',
+      secretCode: $('secretCodeInput').value.trim(),
+      rejectPhrase: $('rejectPhraseInput').value.trim() || 'reject it',
+      requireCodeForReject: !$('requireCodeForReject').disabled && $('requireCodeForReject').checked,
+      voiceURI: $('voiceSelect').value,
+      speechRate: Number($('speechRateInput').value) || 1.0,
+      repeatInterval: Math.max(2, Number($('repeatIntervalInput').value) || 5),
+      maxRepeats: Math.max(1, Number($('maxRepeatsInput').value) || 4),
+      pauseMicWhileSpeaking: $('pauseMicWhileSpeaking').checked,
+      keepAwake: $('keepAwake').checked
     };
     saveJSON(STORAGE_KEYS.settings, state.settings);
     syncSettingsUI();
+    syncWakeLock();
   }
 
-  // Navigation & PWA Helpers
   function switchTab(tabName) {
-    document.querySelectorAll('.tab-panel').forEach((panel) => {
-      panel.classList.toggle('active', panel.id === `tab-${tabName}`);
+    if (tabName === 'contacts') renderContacts();
+    if (tabName === 'history') renderHistory();
+    clearTimeout(toastTimer);
+    $('toast').textContent = '';
+    if (tabName !== 'call' && state.micTestMode) toggleMicTest();
+    document.querySelectorAll('.tab-panel').forEach(panel => {
+      panel.classList.toggle('active', panel.id === 'tab-' + tabName);
     });
-    document.querySelectorAll('.nav-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.tab === tabName);
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      const current = btn.dataset.tab === tabName;
+      btn.classList.toggle('active', current);
+      if (current) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
     });
+    const heading = $('tab-' + tabName).querySelector('h1');
+    document.title = 'VoxCall — ' + heading.firstChild.textContent.trim();
+    updateReturnButton();
+    window.scrollTo(0, 0);
   }
 
-  async function toggleWakeLock() {
-    if (!('wakeLock' in navigator)) {
-      els.wakeLockLabel.textContent = 'Awake: N/A';
-      return;
-    }
-    if (state.wakeLock) {
-      await state.wakeLock.release();
-      state.wakeLock = null;
-      els.wakeLockLabel.textContent = 'Awake: Off';
-      return;
-    }
+  function updateReturnButton() {
+    $('returnCallBtn').hidden = !state.currentCall || $('tab-call').classList.contains('active');
+    $('returnCallBtn').querySelector('span').textContent =
+      state.callStatus === 'ringing' ? 'Return to incoming call' : 'Return to active call';
+  }
+
+  function renderTheme() {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    $('themeBtn').setAttribute('aria-pressed', String(dark));
+    $('themeBtn').querySelector('use').setAttribute('href', dark ? '#i-sun' : '#i-moon');
+    document.querySelector('meta[name="theme-color"]').content = dark ? '#151f2b' : '#ffffff';
+  }
+
+  function needsWakeLock() {
+    return state.enabled && state.settings.keepAwake && state.currentCall && !document.hidden;
+  }
+
+  async function syncWakeLock() {
+    if (!navigator.wakeLock || state.requestingWakeLock) return;
     try {
-      state.wakeLock = await navigator.wakeLock.request('screen');
-      els.wakeLockLabel.textContent = 'Awake: On';
-      state.wakeLock.addEventListener('release', () => {
-        state.wakeLock = null;
-        els.wakeLockLabel.textContent = 'Awake: Off';
+      if (!needsWakeLock()) {
+        await state.wakeLock?.release();
+        return;
+      }
+      if (state.wakeLock) return;
+      state.requestingWakeLock = true;
+      const lock = await navigator.wakeLock.request('screen');
+      state.wakeLock = lock;
+      lock.addEventListener('release', () => {
+        if (state.wakeLock === lock) state.wakeLock = null;
       });
+      if (!needsWakeLock()) await lock.release();
     } catch {
-      els.wakeLockLabel.textContent = 'Awake: Blocked';
+      notify('Your device blocked the screen wake lock.');
+    } finally {
+      state.requestingWakeLock = false;
     }
   }
 
@@ -889,162 +972,204 @@
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       state.deferredPrompt = e;
-      els.installBtn.textContent = 'Install App';
     });
 
-    els.installBtn.addEventListener('click', async () => {
+    $('installBtn').addEventListener('click', async () => {
       if (state.deferredPrompt) {
         state.deferredPrompt.prompt();
         await state.deferredPrompt.userChoice;
         state.deferredPrompt = null;
-      } else if (typeof els.installDialog.showModal === 'function') {
-        els.installDialog.showModal();
+      } else if (typeof $('installDialog').showModal === 'function') {
+        $('installDialog').showModal();
       }
-    });
-
-    els.closeInstallDialogBtn.addEventListener('click', () => {
-      els.installDialog.close();
     });
   }
 
   function checkDeepLinkIncoming() {
-    const baseHref = window.location.href.split('?')[0];
-    els.deepLinkExample.textContent = `${baseHref}?incoming=%CALL_NUMBER%&autostart=1`;
+    const baseHref = window.location.href.split(/[?#]/)[0];
+    $('deepLinkExample').textContent = `${baseHref}?incoming=%CALL_NUMBER%&autostart=1`;
 
     const params = new URLSearchParams(window.location.search);
     const incoming = params.get('incoming');
     if (incoming) {
-      els.simNumberInput.value = incoming;
+      $('simNumberInput').value = incoming;
       if (params.get('autostart') === '1') {
-        startIncomingCall(incoming);
+        startIncomingCall(incoming, true);
+        // Refreshing or reopening the app should not replay the same call.
+        const url = new URL(window.location.href);
+        url.searchParams.delete('incoming');
+        url.searchParams.delete('autostart');
+        history.replaceState(history.state, '', url);
       }
     }
   }
 
-  function bindEvents() {
-    document.querySelectorAll('.nav-btn').forEach((btn) => {
-      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-    });
+  function validPhone(input) {
+    input.setCustomValidity(normalizeDigits(input.value) ? '' : 'Enter a phone number with at least one digit.');
+    return input.reportValidity();
+  }
 
-    els.dismissNoticeBtn.addEventListener('click', () => {
-      els.browserNotice.classList.add('hidden');
-      saveJSON(STORAGE_KEYS.noticeDismissed, true);
-    });
-
-    els.wakeLockBtn.addEventListener('click', toggleWakeLock);
-
-    els.simCallBtn.addEventListener('click', () => {
-      startIncomingCall(els.simNumberInput.value);
-    });
-
-    els.presetSavedBtn.addEventListener('click', () => {
-      const sample = state.contacts[0]?.phone || '+1 555 234 5678';
-      els.simNumberInput.value = sample;
-      startIncomingCall(sample);
-    });
-
-    els.presetUnknownBtn.addEventListener('click', () => {
-      const suffix = String(Math.floor(10 + Math.random() * 89));
-      const number = `+91 98000 123${suffix}`;
-      els.simNumberInput.value = number;
+  function setupSimulator() {
+    $('simForm').onsubmit = event => {
+      event.preventDefault();
+      if (validPhone($('simNumberInput'))) startIncomingCall($('simNumberInput').value.trim());
+    };
+    $('presetSavedBtn').onclick = pickSavedContact;
+    $('presetUnknownBtn').onclick = () => {
+      let number;
+      do {
+        number = '+1 555 ' + Math.floor(1000000 + Math.random() * 9000000);
+      } while (findContactByNumber(number));
       startIncomingCall(number);
-    });
+    };
+    const input = $('padNumber');
+    $('openKeypad').onclick = () => {
+      input.value = $('simNumberInput').value;
+      input.setCustomValidity('');
+      $('padDialog').showModal();
+    };
+    for (const digit of '123456789+0#') {
+      const key = element('button', '', digit);
+      key.type = 'button';
+      key.onclick = () => {
+        input.value += digit;
+        input.setCustomValidity('');
+        input.scrollLeft = input.scrollWidth;
+      };
+      $('digits').append(key);
+    }
+    $('eraseDigit').onclick = () => {
+      input.value = input.value.slice(0, -1);
+      input.setCustomValidity('');
+    };
+    $('padForm').onsubmit = event => {
+      event.preventDefault();
+      if (!validPhone(input)) return;
+      $('padDialog').close();
+      startIncomingCall(input.value.trim());
+    };
+    $('toggleMicTestBtn').onclick = toggleMicTest;
+    $('answerManualBtn').onclick = () => answerCurrentCall('Manual');
+    $('rejectManualBtn').onclick = () => rejectCurrentCall('Manual');
+    $('silenceSpeechBtn').onclick = muteAnnouncement;
+    $('endCallBtn').onclick = () => endActiveCall();
+  }
 
-    els.toggleMicTestBtn.addEventListener('click', () => {
-      if (state.micTestMode) {
-        state.micTestMode = false;
-        stopRecognition();
-        els.toggleMicTestBtn.textContent = 'Test Mic Listener';
-        els.liveTranscript.textContent = 'Mic test stopped.';
-      } else {
-        state.micTestMode = true;
-        els.toggleMicTestBtn.textContent = 'Stop Mic Test';
-        els.liveTranscript.textContent = `Speak "${getExpectedAnswerPhrase()}" to test...`;
-        startRecognition();
-      }
-    });
-
-    els.answerManualBtn.addEventListener('click', () => answerCurrentCall('Manual Tap'));
-    els.rejectManualBtn.addEventListener('click', () => rejectCurrentCall('Manual Tap'));
-    els.silenceSpeechBtn.addEventListener('click', () => {
-      state.speechMuted = true;
-      stopSpeaking();
-      startRecognition();
-      els.announcementPreview.textContent = 'Announcer muted for this call.';
-    });
-    els.endCallBtn.addEventListener('click', endActiveCall);
-
-    els.pickContactsBtn.addEventListener('click', handlePickPhoneContacts);
-    els.vcfFileInput.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
+  function setupContacts() {
+    $('pickContactsBtn').onclick = handlePickPhoneContacts;
+    $('importBtn').onclick = () => $('vcfFileInput').click();
+    $('vcfFileInput').onchange = async ({ target }) => {
+      const file = target.files?.[0];
       if (!file) return;
-      const text = await file.text();
-      const count = parseVcfContent(text);
-      els.contactSyncStatus.textContent = `Imported ${count} contact number(s) from ${file.name}.`;
-      e.target.value = '';
-    });
-
-    els.addContactForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      if (addOrUpdateContact(els.contactNameInput.value, els.contactPhoneInput.value)) {
-        els.contactNameInput.value = '';
-        els.contactPhoneInput.value = '';
+      try {
+        const count = parseVcfContent(await file.text());
+        if (count) saveContacts();
+        $('contactSyncStatus').textContent = count
+          ? `Imported ${count} ${count === 1 ? 'number' : 'numbers'} from ${file.name}.`
+          : 'No contacts with phone numbers found in that file.';
+      } catch {
+        $('contactSyncStatus').textContent = 'Couldn’t read that file. Try a different .vcf file.';
       }
-    });
+      target.value = '';
+    };
+    $('addContactBtn').onclick = () => $('addDialog').showModal();
+    $('contactNameInput').oninput = () => $('contactNameInput').setCustomValidity('');
+    $('addContactForm').onsubmit = event => {
+      event.preventDefault();
+      const name = $('contactNameInput');
+      name.setCustomValidity(name.value.trim() ? '' : 'Enter a name.');
+      if (!name.reportValidity() || !validPhone($('contactPhoneInput'))) return;
+      if (addOrUpdateContact(name.value, $('contactPhoneInput').value)) {
+        $('contactSearchInput').value = '';
+        saveContacts();
+        $('addDialog').close();
+        $('addContactForm').reset();
+        $('contactSyncStatus').textContent = '';
+        notify('Contact saved');
+      }
+    };
+    $('contactSearchInput').oninput = () => renderContacts();
+    $('pickerSearch').oninput = () => renderContacts(true);
+  }
 
-    els.contactSearchInput.addEventListener('input', renderContacts);
-
-    els.triggerPhraseInput.addEventListener('input', updateCodePreview);
-    els.secretCodeInput.addEventListener('input', updateCodePreview);
-    els.speechRateInput.addEventListener('input', () => {
-      els.speechRateVal.textContent = Number(els.speechRateInput.value).toFixed(2);
-    });
-
-    els.clearCodeBtn.addEventListener('click', () => {
-      els.secretCodeInput.value = '';
+  function setupSettings() {
+    if (!navigator.wakeLock) {
+      $('keepAwake').disabled = true;
+      $('keepAwake').parentElement.append(' (unavailable)');
+    }
+    $('triggerPhraseInput').oninput = $('secretCodeInput').oninput = updateCodePreview;
+    $('speechRateInput').oninput = () => {
+      $('speechRateVal').textContent = Number($('speechRateInput').value).toFixed(2) + '×';
+    };
+    $('clearCodeBtn').onclick = () => {
+      $('secretCodeInput').value = '';
       updateCodePreview();
+      $('secretCodeInput').focus();
+    };
+    $('settingsForm').onsubmit = event => {
+      event.preventDefault();
       saveSettingsFromForm();
-    });
-
-    els.settingsForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      saveSettingsFromForm();
-      speakText(`Saved. Say ${getExpectedAnswerPhrase()} to lift a call.`);
-    });
-
-    els.testSpeechBtn.addEventListener('click', () => {
-      saveSettingsFromForm();
-      const sampleName = state.contacts[0]?.name || 'Mom';
-      speakText(`Incoming call from ${sampleName}. Or for unsaved numbers: Last two digits 4 7, unknown user.`);
-    });
-
-    els.clearHistoryBtn.addEventListener('click', () => {
-      state.history = [];
-      saveJSON(STORAGE_KEYS.history, state.history);
-      renderHistory();
-    });
-
-    els.testDeepLinkBtn.addEventListener('click', () => {
-      els.simNumberInput.value = '+1 555 901 3489';
-      startIncomingCall('+1 555 901 3489');
-    });
+      notify('Settings saved');
+    };
+    $('testSpeechBtn').onclick = () => {
+      if (!('speechSynthesis' in window)) {
+        notify('Voice playback isn’t supported in this browser.');
+        return;
+      }
+      const sample = state.contacts[0]?.name || 'Alex';
+      speakText('Incoming call from ' + sample + '. Last two digits 4 7, unknown user.', null, {
+        voiceURI: $('voiceSelect').value,
+        speechRate: $('speechRateInput').value
+      });
+    };
   }
 
   function init() {
-    if (loadJSON(STORAGE_KEYS.noticeDismissed, false)) {
-      els.browserNotice.classList.add('hidden');
-    }
-
+    drawWaves();
+    renderTheme();
+    $('themeBtn').onclick = () => {
+      const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = theme;
+      renderTheme();
+      try { localStorage.setItem('voxcall_theme', theme); } catch { /* Session only. */ }
+    };
+    document.querySelectorAll('[data-tab], [data-go]').forEach(button => {
+      button.onclick = () => switchTab(button.dataset.tab || button.dataset.go);
+    });
+    document.querySelectorAll('[data-close]').forEach(button => {
+      button.onclick = () => button.closest('dialog').close();
+    });
+    document.querySelectorAll('input[type=tel]').forEach(input => {
+      input.oninput = () => input.setCustomValidity('');
+    });
+    $('dismissNoticeBtn').onclick = () => {
+      $('browserNotice').hidden = true;
+      saveJSON(STORAGE_KEYS.noticeDismissed, true);
+    };
+    $('assistantToggle').onclick = () => {
+      setAssistantEnabled(!state.enabled);
+      saveJSON(STORAGE_KEYS.enabled, state.enabled);
+    };
+    window.addEventListener('storage', event => {
+      if (event.key === STORAGE_KEYS.enabled) setAssistantEnabled(loadJSON(STORAGE_KEYS.enabled, true));
+    });
+    document.addEventListener('visibilitychange', syncWakeLock);
+    $('testDeepLinkBtn').onclick = () => startIncomingCall('+1 555 901 3489');
+    $('clearHistoryBtn').onclick = () => confirmDelete('Clear call history?', 'This removes all calls from your VoxCall history.', () => {
+      state.history = [];
+      saveJSON(STORAGE_KEYS.history, state.history);
+      renderHistory();
+      notify('Call history cleared');
+    });
     if ('speechSynthesis' in window) {
       populateVoices();
       window.speechSynthesis.addEventListener('voiceschanged', populateVoices);
     }
-
     syncSettingsUI();
-    renderContacts();
-    renderHistory();
     renderCallStage();
-    bindEvents();
+    setupSimulator();
+    setupContacts();
+    setupSettings();
     setupPWAInstall();
     checkDeepLinkIncoming();
   }
